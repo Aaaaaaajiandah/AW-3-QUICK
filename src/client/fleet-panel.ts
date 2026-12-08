@@ -17,8 +17,8 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
     const kind = selected('army') as Ship;
     const actions = form.querySelector<HTMLSelectElement>('[name="type"]')!;
     const contact = Boolean(roster(round.seaContacts[selection] ?? {}));
-    const rivalCoast = Boolean(round.owners[selection] && !round.match?.territories[selection]?.owned);
-    const canSupport = rivalCoast && shipStats[kind].support > 0;
+    const eligibleCoast = !round.ruined.includes(selection) && !round.match?.territories[selection]?.owned;
+    const canSupport = eligibleCoast && shipStats[kind].support > 0;
     actions.innerHTML = `<option value="sail">Sail</option>
       <option value="engage" ${contact ? '' : 'disabled'}>Engage a contact</option>
       <option value="support" ${canSupport ? '' : 'disabled'}>Support a ground attack</option>`;

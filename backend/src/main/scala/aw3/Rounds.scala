@@ -7,7 +7,7 @@ import ujson.{Arr, Null, Obj, Value}
 final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
     completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
-    ruined: Set[String] = Set.empty):
+    ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
@@ -61,6 +61,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "durationDays" -> round.durationDays, "completedDays" -> round.completedDays, "activeMs" -> jsonNumber(round.activeMs),
     "runningSince" -> round.runningSince.fold[Value](Null)(jsonNumber), "nextOrderId" -> jsonNumber(round.nextOrderId),
     "ruined" -> Arr.from(round.ruined.toVector.sorted),
+    "garrisons" -> Obj.from(round.garrisons.iterator.map((country, count) => country -> ujson.Num(count))),
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
       "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
   )
@@ -82,7 +83,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     }
     Round(id, map, json("revision").num.toLong, phase, json("dayMs").num.toLong, json("durationDays").num.toInt,
       json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
-      json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet))
+      json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet),
+      json.get("garrisons").fold(Map.empty[String, Int])(_.obj.iterator.map((country, count) => country -> count.num.toInt).toMap))
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -167,6 +169,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "ruined" -> Arr.from(round.ruined.toVector.sorted),
         "visibility" -> Obj("land" -> Arr.from(visibility.land.toVector.sorted), "sea" -> Arr.from(visibility.sea.toVector.sorted)),
         "countryContacts" -> visibility.countryContacts,
+        "garrisons" -> visibility.garrisons,
         "seaContacts" -> MatchState.encodeFleet(visibility.seaContacts),
         "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
@@ -260,7 +263,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
                 throw RequestError(409, "This country is ruined.")
               if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
               if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
-              if action == "support" && !rival then throw RequestError(409, "Choose a country held by a rival to support an attack.")
+              if action == "support" && player.state.territories.get(destination).exists(_.owned) then
+                throw RequestError(409, "Choose a country outside your control for support.")
               val order = Order(round.nextOrderId, origin, destination, command("army").str, action)
               val updated =
                 if game.data.shipStats.contains(order.army) then

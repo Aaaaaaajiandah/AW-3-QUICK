@@ -20,6 +20,10 @@ private[aw3] final class RoundVisibility(round: Round, accountId: Long, data: Ga
       country -> Obj("units" -> Obj.from(ground ++ air), "industry" -> territory.industry, "airDefense" -> territory.airDefense)
   })
 
+  def garrisons: Obj =
+    val occupied = round.ownership.keySet ++ round.ruined
+    Obj.from((land -- occupied).iterator.map(country => country -> Num(round.garrisons.getOrElse(country, data.neutralGarrison))))
+
   def seaContacts: Map[String, Map[String, Int]] =
     val contacts = round.players.iterator.filter(_.accountId != accountId).flatMap(_.state.fleet.iterator).flatMap { (zone, ships) =>
       if !sea.contains(zone) then Iterator.empty

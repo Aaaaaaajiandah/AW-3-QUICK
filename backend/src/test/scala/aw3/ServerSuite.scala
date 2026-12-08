@@ -730,3 +730,69 @@ final class ServerSuite extends FunSuite:
       assertEquals(result("treasuryHistory").arr.size, 2)
     }
   }
+
+  test("rugged neutral garrisons persist losses and allow a supported advance after restart") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data)
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val observer = accounts.session(Some(verified(accounts, "observer@bsd48.org", "Observer"))).get
+      rounds.reserve(owner, 1, Some("IND"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def buy(item: String) = Obj("type" -> "purchase", "country" -> "IND", "item" -> item)
+      def advance(to: String, army: String) = Obj("type" -> "move", "from" -> "IND", "to" -> to, "army" -> army)
+      val initial = rounds.lobby(owner)("round")
+      assertEquals(initial("garrisons")("NPL").num.toInt, 1)
+      assert(!initial("garrisons").obj.contains("CHE"))
+      assert(rounds.lobby(observer)("round")("garrisons").obj.isEmpty)
+      rounds.play(owner, 1, "tank", buy("tanks"))
+      rounds.play(owner, 1, "artillery", buy("artillery"))
+      rounds.play(owner, 1, "nepal-advance", advance("NPL", "tanks"))
+      time += 60_000
+      assert(rounds.tick())
+      val reopened = new Rounds(db, game, now, 60_000)
+      val repelled = reopened.lobby(owner)("round")
+      assert(!repelled("owners").obj.contains("NPL"))
+      assertEquals(repelled("garrisons")("NPL").num.toInt, 0)
+      assertEquals(repelled("match")("territories")("IND")("tanks").num.toInt, 0)
+      assertEquals(repelled("treasuryHistory")(0)("amount").num.toLong, 500_000_000L)
+      assert(repelled("match")("events").arr.exists(event => event("title").str == "Advance into Nepal repelled" &&
+        event("detail").str.contains("Attack 2 vs defense 2")))
+
+      reopened.play(owner, 1, "spare-soldiers", buy("soldiers"))
+      reopened.play(owner, 1, "claim-nepal", advance("NPL", "soldiers"))
+      reopened.play(owner, 1, "advance-bhutan", advance("BTN", "soldiers"))
+      reopened.play(owner, 1, "support-bhutan",
+        Obj("type" -> "support", "from" -> "IND", "to" -> "BTN", "army" -> "artillery"))
+      time += 60_000
+      assert(reopened.tick())
+      val resolved = reopened.lobby(owner)("round")
+      assertEquals(resolved("owners")("NPL").str, "Owner")
+      assertEquals(resolved("owners")("BTN").str, "Owner")
+      assert(!resolved("garrisons").obj.contains("NPL"))
+      assert(!resolved("garrisons").obj.contains("BTN"))
+      assert(resolved("match")("events").arr.exists(event => event("title").str == "Bhutan joined your command" &&
+        event("detail").str.contains("Attack 3 vs defense 2")))
+      assertEquals(resolved("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
+    }
+  }
+
+  test("rugged terrain affects rival battles and keeps Tank sea landings out of the queue") {
+    val game = new Game(data)
+    val australian = game.purchase(game.start("AUS", "world"), "AUS", "tanks")
+    status(409)(game.queue(australian, Order(1, "AUS", "PNG", "tanks")))
+    assertEquals(game.queue(australian, Order(1, "AUS", "PNG", "soldiers")).orders.size, 1)
+    val attacker = game.purchase(game.start("IND", "world"), "IND", "tanks")
+    val attacking = game.queue(attacker, Order(1, "IND", "NPL", "tanks", "attack"))
+    val defender = game.start("NPL", "world")
+    val opened = Round(1, "world", 1, "running", 60_000, 30, 0, 0, Some(1_000_000L), 2,
+      Vector(Player(1, "Owner", "IND", attacking), Player(2, "Rival", "NPL", defender)))
+    val resolved = new DayOrders(opened, game).resolve()
+    assertEquals(resolved.ownership("NPL").accountId, 2L)
+    assertEquals(resolved.players(0).state.territories("IND").tanks, 0)
+    assertEquals(resolved.players(1).state.territories("NPL").soldiers, 0)
+    assert(resolved.players(0).state.events.exists(_.detail.contains("Rugged terrain: +1 defense, −1 Tank attack.")))
+  }

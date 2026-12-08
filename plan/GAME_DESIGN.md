@@ -65,6 +65,12 @@ Ship an admin screen with current round status and timer, map and schedule selec
 4. Ground units use adjacent land links or designated port transport links. Sea units travel through authored sea zones. Aircraft act from airfields and return to base after an order. Ground survivors can capture an eligible country. Air, naval and ranged units can support capture.
 5. Give units distinct roles using visible damage, durability, cooldowns, range, and counters. At order resolution, use the unit and terrain modifiers from the round's ruleset, apply defenses, update casualties, then check for a capture. Neutral countries use a configurable starter garrison for the opening expansion. Keep terrain, fog of war and outcomes consistent across views.
 
+**Terrain and neutral advances**
+
+- A neutral country starts with one garrison unit under the current ruleset. A ground **Move** into neutral territory resolves against its garrison. A higher attack score claims the country. A tie removes the attacking army and one garrison unit. Garrison losses persist into later days.
+- The playtest has Open and Rugged terrain. Rugged terrain adds 1 defense when a country has ground defenders, lowers an attacking Tank's strength by 1, and blocks Tank entry by sea. Tanks can use overland links into rugged territory. Terrain is public and remaining garrison strength is visible through scouting.
+- Artillery, aircraft and Battleships can support a neutral advance under their existing range and deployment rules. A newly claimed country contributes to the payout at the same day boundary.
+
 **Shared-round scouting**
 
 - Country control and ruined status are public. Players see stationed units and structures in their own countries, in countries one board link from their holdings, and on coasts where they have ships.

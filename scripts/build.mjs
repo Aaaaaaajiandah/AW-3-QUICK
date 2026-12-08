@@ -6,6 +6,7 @@ import { mapCountries, mapNames, neighbors } from '../src/game/board.ts';
 import { artillerySupport, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
 import { airSupport, normalCatalog } from '../src/game/normal-shop.ts';
 import { seaNeighbors, shipStats } from '../src/game/sea.ts';
+import { neutralGarrison, terrainAt, terrainRules } from '../src/game/terrain.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
@@ -20,11 +21,16 @@ const maps = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fr
   mapCountries(map).map(({ id }) => [id, neighbors(id, map).map(link => link.id)]),
 )]));
 const countries = Object.fromEntries(mapCountries('world').map(({ id, name }) => [id, name]));
+const terrain = Object.fromEntries(mapCountries('world').map(({ id }) => [id, terrainAt(id)]));
+const groundSeaLinks = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fromEntries(
+  mapCountries(map).map(({ id }) => [id, neighbors(id, map).filter(link => link.kind === 'sea').map(link => link.id)]),
+)]));
 const seaRoutes = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fromEntries(
   mapCountries(map).map(({ id }) => [id, seaNeighbors(map, id)]).filter(([, lanes]) => lanes.length),
 )]));
 await writeFile(join(output, 'game-data.json'), JSON.stringify({
   maps, countries, catalog: normalCatalog, groundStats, defendBonus, artillerySupport, airSupport, seaRoutes, shipStats,
+  terrain, terrainRules, neutralGarrison, groundSeaLinks,
   dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
 }));
 

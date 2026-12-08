@@ -44,6 +44,7 @@ export type RoundView = {
   ruined: CountryId[];
   visibility: { land: CountryId[]; sea: CountryId[] };
   countryContacts: Partial<Record<CountryId, CountryContact>>;
+  garrisons: Partial<Record<CountryId, number>>;
   seaContacts: Fleet;
   treasuryHistory: TreasuryEntry[];
   standings: RoundStanding[];

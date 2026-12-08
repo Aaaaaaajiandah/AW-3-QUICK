@@ -79,14 +79,18 @@ final case class GroundStats(attack: Int, defense: Int)
 final case class ArtillerySupport(range: Int, strength: Int)
 final case class AirSupport(range: Int, strength: Int, restDays: Int)
 final case class ShipStats(attack: Int, defense: Int, submarineBonus: Int, support: Int)
+final case class TerrainRule(name: String, defenseBonus: Int, tankPenalty: Int, tankSeaEntry: Boolean)
 final case class GameData(maps: Map[String, Map[String, Set[String]]], countries: Map[String, String], catalog: Map[String, ShopItem],
     openingTreasury: Long, dailyIncome: Long, groundStats: Map[String, GroundStats], defendBonus: Int,
     artillerySupport: ArtillerySupport, airSupport: Map[String, AirSupport], seaRoutes: Map[String, Map[String, Set[String]]],
-    shipStats: Map[String, ShipStats]):
+    shipStats: Map[String, ShipStats], terrain: Map[String, TerrainRule], neutralGarrison: Int,
+    groundSeaLinks: Map[String, Map[String, Set[String]]]):
   def hasCountry(map: String, id: String): Boolean = maps.get(map).exists(_.contains(id))
   def label(id: String): String = countries(id)
   def zone(id: String): String = s"${label(id)} waters"
   def seaNeighbors(map: String, id: String): Set[String] = seaRoutes(map).getOrElse(id, Set.empty)
+  def groundApproach(map: String, order: Order): Boolean =
+    order.army != "tanks" || terrain(order.to).tankSeaEntry || !groundSeaLinks(map)(order.from).contains(order.to)
 
   def canDetect(viewer: Option[MatchState], zone: String, kind: String): Boolean =
     kind != "submarines" || viewer.exists(_.ships(zone).contains("destroyers"))
@@ -120,9 +124,13 @@ object GameData:
     val ships = data("shipStats").obj.iterator.map { (kind, stats) =>
       kind -> ShipStats(stats("attack").num.toInt, stats("defense").num.toInt, stats("submarineBonus").num.toInt, stats("support").num.toInt)
     }.toMap
+    val terrainRules = data("terrainRules").obj.iterator.map { (kind, rule) =>
+      kind -> TerrainRule(rule("name").str, rule("defenseBonus").num.toInt, rule("tankPenalty").num.toInt, rule("tankSeaEntry").bool)
+    }.toMap
+    val terrain = data("terrain").obj.iterator.map((country, kind) => country -> terrainRules(kind.str)).toMap
     GameData(links("maps"), countries, catalog, data("openingTreasury").num.toLong, data("dailyIncome").num.toLong,
       ground, data("defendBonus").num.toInt, ArtillerySupport(support("range").num.toInt, support("strength").num.toInt),
-      air, links("seaRoutes"), ships)
+      air, links("seaRoutes"), ships, terrain, data("neutralGarrison").num.toInt, links("groundSeaLinks"))
 
 final class Game(val data: GameData):
   def start(home: String, map: String): MatchState =
@@ -212,6 +220,7 @@ final class Game(val data: GameData):
       case "move" | "attack" =>
         if air.nonEmpty then throw RequestError(409, "Aircraft act from their airfield.")
         if !data.maps(state.map).get(order.from).exists(_.contains(order.to)) then throw RequestError(409, "Choose a linked destination.")
+        if !data.groundApproach(state.map, order) then throw RequestError(409, "Tanks cannot enter rugged terrain by sea.")
         if order.army == "artillery" then
           if order.action == "attack" then throw RequestError(409, "Artillery supports an attack. Choose Soldiers or Tanks to attack directly.")
           if !state.territories(order.to).owned then throw RequestError(409, "Artillery can only move between countries you control.")

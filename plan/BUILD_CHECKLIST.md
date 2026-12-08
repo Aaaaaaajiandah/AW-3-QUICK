@@ -74,7 +74,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [x] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
 - [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
 - [x] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
-- [ ] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
+- [x] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
 - [x] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
 - [x] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
 - [x] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
@@ -95,7 +95,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Scouting playtest.** The public board shows country control and ruined status. Each player sees stationed forces and structures from their own countries, neighboring countries, and coasts where they have ships. Ports and fleets reveal nearby waters. Three verified browser sessions confirmed that a capture reveals new units and ships, transfers an Industrial Complex, and pays the new owner $1.5B for two countries and the complex. The former owner lost scouting and received $0. The capture and updated view persisted after reconnect. Server tests reject stale ground, air, and sea targets and verify that two simultaneous purchases competing for the same balance produce one debit.
 
-**Remaining regular gameplay.** Author neutral garrisons and terrain effects, then test how they change movement and combat outcomes.
+**Terrain and neutral-garrison playtest.** Rugged terrain protects defending armies, reduces Tank attack, and blocks Tank landings by sea. Neutral garrisons persist casualties and can be challenged with a ground advance supported by Artillery, aircraft or a Battleship. Two verified browser players confirmed the blocked sea route, Nepal's persistent garrison loss, Bhutan's capture with Artillery support, and the $1B payout for two owned countries. This completes the Stage 4 checklist.
 
 ## Stage 5 — Add rich items and late-game rules
 

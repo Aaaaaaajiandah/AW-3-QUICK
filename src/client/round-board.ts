@@ -4,6 +4,7 @@ import { airSupport, isAircraft, normalCatalog, roundPurchaseProblem, type Round
 import { artillerySupport, availableArmies, dailyIncome, defendBonus, groundStats, money,
   type ArmyOrderAction, type RoundOrderAction } from '../game/rules.ts';
 import { isShip } from '../game/sea.ts';
+import { terrainAt, terrainRules } from '../game/terrain.ts';
 import { escapeHtml } from './dom.ts';
 import { mountFleetPanel } from './fleet-panel.ts';
 import { icon } from './icons.ts';
@@ -91,11 +92,12 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (action === 'support') {
       if (!army) return [];
       const range = isAircraft(army) ? airSupport[army].range : artillerySupport.range;
-      return [...countriesWithin(origin, map, range)].filter(([id]) => rivals.has(id))
+      return [...countriesWithin(origin, map, range)].filter(([id]) => !ruined.has(id) && !round?.match?.territories[id]?.owned)
         .map(([id, distance]) => ({ id, description: `${distance} ${distance === 1 ? 'link' : 'links'}` }));
     }
-    return neighbors(origin, map).filter(({ id }) => {
+    return neighbors(origin, map).filter(({ id, kind }) => {
       if (ruined.has(id)) return false;
+      if (army === 'tanks' && kind === 'sea' && !terrainRules[terrainAt(id)].tankSeaEntry) return false;
       if (action === 'attack') return rivals.has(id);
       if (army === 'artillery') return round?.match?.territories[id]?.owned;
       return !rivals.has(id);
@@ -138,7 +140,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const stale = previous !== undefined && !choices.some(link => link.id === previous);
       destination.innerHTML = choices.length ? (stale ? '<option value="" selected disabled>Choose a new destination</option>' : '') + choices.map(link =>
         `<option value="${link.id}" ${link.id === previous ? 'selected' : ''}>${name(link.id)} (${link.description})</option>`).join('')
-        : `<option value="">${action === 'support' ? 'No rival in range' : action === 'attack' ? 'No linked rival' : 'No open route'}</option>`;
+        : `<option value="">${action === 'support' ? 'No eligible country in range' : action === 'attack' ? 'No linked rival' : 'No open route'}</option>`;
     }
     destination.disabled = defending;
     destination.closest('label')!.hidden = defending;
@@ -146,17 +148,26 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     button.textContent = action === 'attack' ? 'Review attack' : `Queue ${action}`;
     button.disabled = !army || (!defending && !destination.value);
     const preview = form.querySelector<HTMLElement>('[data-order-preview]')!;
+    const target = destination.value as CountryId | '';
+    const terrain = target ? terrainRules[terrainAt(target)] : terrainRules.open;
     if (!army) preview.textContent = 'Station an eligible, ready unit here to issue an order.';
     else if (isAircraft(army)) {
       const { range, strength, restDays } = airSupport[army];
       preview.textContent = defending ? 'Intercepts one air support mission against this airfield at the next resolution.'
-        : `Adds ${strength} to a friendly attack within ${range} links if it gets through air defenses. Returns here.${restDays ? ' Rests for one game day.' : ''}`;
+        : `Adds ${strength} to an attack or neutral advance within ${range} links if it gets through air defenses. Returns here.${restDays ? ' Rests for one game day.' : ''}`;
     } else if (action === 'support') {
-      preview.textContent = `Adds ${artillerySupport.strength} to one friendly attack within ${artillerySupport.range} links. Artillery stays here.`;
+      preview.textContent = `Adds ${artillerySupport.strength} to one attack or neutral advance within ${artillerySupport.range} links. Artillery stays here.`;
     } else if (defending) preview.textContent = `Adds ${defendBonus} defense to this army for the next resolution.`;
-    else if (action === 'attack') preview.textContent = destination.value
-      ? `Attack strength ${groundStats[army].attack}. Capture requires exceeding the defense at resolution.`
+    else if (action === 'attack') preview.textContent = target
+      ? `Attack strength ${groundStats[army].attack - (army === 'tanks' ? terrain.tankPenalty : 0)} before support.${terrain.defenseBonus ? ` Defenders get +${terrain.defenseBonus} from ${terrain.name.toLowerCase()} terrain.` : ''}`
       : 'Attack requires a linked country held by another player.';
+    else if (target && !round?.match?.territories[target]?.owned) {
+      const garrison = round?.garrisons[target] ?? 0;
+      const defense = garrison * groundStats.soldiers.defense + (garrison ? terrain.defenseBonus : 0);
+      const attack = groundStats[army].attack - (army === 'tanks' ? terrain.tankPenalty : 0);
+      preview.textContent = garrison ? `Neutral advance. Attack ${attack} vs garrison defense ${defense} before support. Capture requires a higher score.`
+        : 'Move into this neutral country to claim it at the day boundary.';
+    }
     else preview.textContent = army === 'artillery' ? 'Artillery moves between countries you control.'
       : 'Moves to the selected country at the next day boundary.';
   }
@@ -179,7 +190,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const own = territory?.owned ?? false;
     const owner = round.owners[selection];
     const status = ruined.has(selection) ? 'Ruined · No income' : own ? 'Your territory' : owner ? `Held by ${escapeHtml(owner)}` : 'Neutral';
-    const heading = `<p class="country-region">${country.region}</p><h2>${country.name}</h2><p class="country-detail">${status}</p>`;
+    const terrain = terrainRules[terrainAt(selection)];
+    const terrainHint = terrain.defenseBonus
+      ? ` ${terrain.name} gives defenders +${terrain.defenseBonus}, lowers Tank attack by ${terrain.tankPenalty}, and blocks Tank landings by sea.` : '';
+    const heading = `<p class="country-region">${country.region}</p><h2>${country.name}</h2><p class="country-detail">${status}</p>
+      <p class="account-detail">Terrain · ${terrain.name}.${terrainHint}</p>`;
     if (!round.match || !own || !territory) {
       const contact = round.countryContacts[selection];
       if (ruined.has(selection)) panel.innerHTML = heading + '<p class="country-detail">This country cannot be claimed or receive a land order.</p>';
@@ -187,7 +202,8 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         `<div><span>${normalCatalog[kind].name}</span><strong>${contact.units[kind]}</strong></div>`).join('')}
         <div><span>Industrial Complex</span><strong>${contact.industry ? 'Active' : 'None'}</strong></div>
         <div><span>Triple A guns</span><strong>${contact.airDefense ? 'Active' : 'None'}</strong></div></section>`;
-      else panel.innerHTML = heading + (sight.has(selection) ? '' : '<p class="country-detail">Unscouted · Stationed forces and structures are hidden.</p>');
+      else if (!sight.has(selection)) panel.innerHTML = heading + '<p class="country-detail">Unscouted · Stationed forces and structures are hidden.</p>';
+      else panel.innerHTML = heading + `<p class="country-detail">Neutral garrison · ${round.garrisons[selection] ?? 0}</p>`;
       return;
     }
 
