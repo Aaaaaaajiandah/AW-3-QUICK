@@ -257,6 +257,8 @@ svg { display: block; }
 .lobby-reservation #picked-country:empty { display: none; }
 .lobby-map-stage { aspect-ratio: 2; min-height: min(50vw, 400px); }
 .shared-layout .country-panel { display: flex; }
+.fleet-panel { border-top: 1px solid var(--color-line-soft); margin-top: 16px; padding-top: 12px; }
+.fleet-panel h3 { margin: 0 0 4px; font-size: 1rem; }
 .compact-form { margin-block: 12px 0; gap: 8px; }
 .compact-form + .compact-form { padding-top: 12px; border-top: 1px solid var(--color-line-soft); }
 .compact-form select { min-height: 40px; padding-block: 4px; }

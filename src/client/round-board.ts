@@ -1,14 +1,18 @@
 import { countriesWithin, countryById, findCountries, hasCountry, mapCountries, mapCountry, neighbors, type CountryId, type MapId } from '../game/board.ts';
 import { type RoundView } from '../game/lobby.ts';
 import { airSupport, isAircraft, normalCatalog, roundPurchaseProblem, type RoundArmy, type RoundItemId } from '../game/normal-shop.ts';
-import { artillerySupport, availableArmies, dailyIncome, defendBonus, groundStats, money, type ArmyOrderAction } from '../game/rules.ts';
+import { artillerySupport, availableArmies, dailyIncome, defendBonus, groundStats, money,
+  type ArmyOrderAction, type RoundOrderAction } from '../game/rules.ts';
+import { isShip } from '../game/sea.ts';
 import { escapeHtml } from './dom.ts';
+import { mountFleetPanel } from './fleet-panel.ts';
 import { icon } from './icons.ts';
 import { loadMap, type GameMap } from './map.ts';
 
 const items = Object.keys(normalCatalog) as RoundItemId[];
 const armies = [...Object.keys(groundStats), ...Object.keys(airSupport)] as RoundArmy[];
 const actionNames: Record<ArmyOrderAction, string> = { move: 'Move', attack: 'Attack', defend: 'Defend', support: 'Support' };
+const orderNames: Record<RoundOrderAction, string> = { ...actionNames, sail: 'Sail', engage: 'Engage' };
 const name = (id: CountryId) => countryById[id].name;
 
 export function mountRoundBoard(root: HTMLElement, map: MapId) {
@@ -34,6 +38,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       <div class="country-lookup">${map === 'world' ? '<label>Find a country<input type="search" placeholder="Name, code, or region" autocomplete="off"></label>' : ''}
       <label class="shared-selector">Inspect country<select>${mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${label}</option>`).join('')}</select></label></div>
       <div class="shared-country"></div>
+      <section class="fleet-panel" aria-label="Naval zone" hidden></section>
     </div></aside></div>
     <div class="summary shared-summary" aria-label="Shared match overview"></div>
     <details class="treasury-ledger" hidden>
@@ -51,6 +56,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   const select = root.querySelector<HTMLSelectElement>('.shared-selector select')!;
   const search = root.querySelector<HTMLInputElement>('.country-lookup input');
   const panel = root.querySelector<HTMLElement>('.shared-country')!;
+  const fleet = mountFleetPanel(root.querySelector<HTMLElement>('.fleet-panel')!, map);
   const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
   const transactions = ledger.querySelector<HTMLTableSectionElement>('tbody')!;
 
@@ -144,7 +150,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   function updatePurchaseForm(form: HTMLFormElement) {
     if (!selection || !round?.match) return;
     const item = fieldValue('item') as RoundItemId;
-    const problem = roundPurchaseProblem(round.match, selection, item, round.airfields.includes(selection));
+    const problem = roundPurchaseProblem(round.match, map, selection, item, round.airfields.includes(selection));
     const product = normalCatalog[item];
     form.querySelector<HTMLElement>('[data-shop-preview]')!.textContent =
       `${product.description} Cost: $${product.price.toLocaleString('en-US')}.${problem ? ` ${problem}` : ''}`;
@@ -153,6 +159,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
 
   function drawCountry(preserve: boolean) {
     if (!round || !selection) return;
+    fleet.update(round, selection);
     const country = mapCountry(map, selection);
     const territory = round.match?.territories[selection];
     const own = territory?.owned ?? false;
@@ -160,7 +167,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const status = own ? 'Your territory' : owner ? `Held by ${escapeHtml(owner)}` : 'Neutral';
     const heading = `<p class="country-region">${country.region}</p><h2>${country.name}</h2><p class="country-detail">${status}</p>`;
     if (!round.match || !own || !territory) {
-      panel.innerHTML = heading + '<p class="country-detail">Orders can be issued from countries you control.</p>';
+      panel.innerHTML = heading + '<p class="country-detail">Land orders require a country you control.</p>';
       return;
     }
 
@@ -225,7 +232,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         <td>${sign}${money(Math.abs(amount))}</td><td>${money(balance)}</td></tr>`;
     }).join('');
     activity.innerHTML = `<section><h2>Order queue</h2>${match.orders.length ? match.orders.map(order => `<div class="log-row">
-      <div><strong>${order.action === 'defend' ? name(order.from) : `${name(order.from)} to ${name(order.to)}`}</strong><span>${actionNames[order.action ?? 'move']} · ${normalCatalog[order.army].name} · Next day</span></div>
+      <div><strong>${order.from === order.to ? name(order.from) + (isShip(order.army) ? ' waters' : '') : `${name(order.from)} to ${name(order.to)}`}</strong><span>${orderNames[order.action ?? 'move']} · ${normalCatalog[order.army].name} · Next day</span></div>
       ${phase === 'running' ? `<button data-round-cancel="${order.id}" class="button secondary" type="button">Cancel</button>` : ''}</div>`).join('')
       : '<p class="empty-list">No orders queued.</p>'}</section><section><h2>Recent activity</h2>
       ${match.events.slice(0, 8).map(event => `<div class="log-row"><div><strong>${escapeHtml(event.title)}</strong><span>${escapeHtml(event.detail)}</span></div><span>Day ${event.day}</span></div>`).join('')}</section>`;

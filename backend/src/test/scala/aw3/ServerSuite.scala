@@ -387,7 +387,6 @@ final class ServerSuite extends FunSuite:
       assertEquals(view("treasuryHistory")(0)("amount").num.toLong, -3_000_000_000L)
       assertEquals(view("treasuryHistory").arr.size, 2)
       status(409)(rounds.play(owner, 1, "foreign-airfield", purchase("THA", "fighter")))
-      status(409)(rounds.play(owner, 1, "early-ship", purchase("SGP", "submarines")))
       status(409)(rounds.play(owner, 1, "early-inventory", purchase("SGP", "nuke")))
       status(409)(rounds.play(owner, 1, "out-of-range", order("support", "SGP", "GBR", "ac130")))
       rounds.play(owner, 1, "claim-malaysia", order("move", "SGP", "MYS", "soldiers"))
@@ -452,5 +451,92 @@ final class ServerSuite extends FunSuite:
       val defended = rounds.lobby(rival)("round")
       assertEquals(defended("owners")("MYS").str, "Wing")
       assert(defended("match")("territories")("MYS")("airDefense").bool)
+    }
+  }
+
+  test("ports deploy ships once and destroyers reveal and counter submarines in their own sea zone") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data)
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "wing@bsd48.org", "Wing"))).get
+      val inland = accounts.session(Some(verified(accounts, "inland@bsd48.org", "Inland"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("IDN"))
+      rounds.reserve(inland, 1, Some("LAO"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def buy(at: String, item: String) = Obj("type" -> "purchase", "country" -> at, "item" -> item)
+      def sail(from: String, to: String, ship: String) = Obj("type" -> "sail", "from" -> from, "to" -> to, "army" -> ship)
+      status(409)(rounds.play(inland, 1, "inland-purchase", buy("LAO", "submarines")))
+      status(409)(rounds.play(owner, 1, "wrong-port", buy("IDN", "destroyers")))
+      rounds.play(owner, 1, "buy-escort", buy("SGP", "destroyers"))
+      rounds.play(owner, 1, "buy-escort", buy("SGP", "destroyers"))
+      rounds.play(rival, 1, "buy-submarine", buy("IDN", "submarines"))
+      rounds.play(rival, 1, "buy-battleship", buy("IDN", "battleship"))
+      val departure = rounds.lobby(owner)("round")
+      assertEquals(departure("match")("fleet")("SGP")("destroyers").num.toInt, 1)
+      assertEquals(departure("treasuryHistory")(0)("amount").num.toLong, -2_500_000_000L)
+      assertEquals(departure("treasuryHistory").arr.size, 2)
+      assert(!departure("seaContacts")("IDN").obj.contains("submarines"))
+      assertEquals(departure("seaContacts")("IDN")("battleship").num.toInt, 1)
+      status(409)(rounds.play(owner, 1, "jump-lanes", sail("SGP", "JPN", "destroyers")))
+      rounds.play(owner, 1, "sail-escort", sail("SGP", "IDN", "destroyers"))
+      status(409)(rounds.play(owner, 1, "double-book-escort", sail("SGP", "MYS", "destroyers")))
+      time += 60_000
+      assert(rounds.tick())
+      val reopened = new Rounds(db, game, now, 60_000)
+      val arrived = reopened.lobby(owner)("round")
+      assertEquals(arrived("owners")("IDN").str, "Wing")
+      assert(!arrived("match")("fleet").obj.contains("SGP"))
+      assertEquals(arrived("match")("fleet")("IDN")("destroyers").num.toInt, 1)
+      assertEquals(arrived("seaContacts")("IDN")("submarines").num.toInt, 1)
+      assert(!reopened.lobby(inland)("round")("seaContacts")("IDN").obj.contains("submarines"))
+      reopened.play(owner, 1, "engage-submarine", Obj("type" -> "engage", "from" -> "IDN", "army" -> "destroyers"))
+      reopened.play(rival, 1, "escape-submarine", sail("IDN", "PHL", "submarines"))
+      time += 60_000
+      assert(reopened.tick())
+      val outcome = reopened.lobby(owner)("round")
+      assertEquals(outcome("match")("fleet")("IDN")("destroyers").num.toInt, 1)
+      assert(!outcome("seaContacts")("IDN").obj.contains("submarines"))
+      assert(outcome("match")("events").arr.exists(_("detail").str.contains("Destroyers attack 4 vs Submarines defense 1")))
+      val defender = reopened.lobby(rival)("round")("match")
+      assert(!defender("fleet").obj.contains("PHL"))
+      assert(defender("events").arr.exists(_("title").str == "Fleet order in Indonesia waters canceled"))
+    }
+  }
+
+  test("battleship support changes a coastal land battle while fleets remain at sea") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "wing@bsd48.org", "Wing"))).get
+      rounds.manage(owner, 1, "map", 30, "asia-pacific")
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("IDN"))
+      rounds.manage(owner, 1, "start", 30, "")
+      rounds.play(owner, 1, "buy-battleship", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "battleship"))
+      rounds.play(rival, 1, "buy-submarine", Obj("type" -> "purchase", "country" -> "IDN", "item" -> "submarines"))
+      status(409)(rounds.play(owner, 1, "remote-naval-support",
+        Obj("type" -> "support", "from" -> "SGP", "to" -> "IDN", "army" -> "battleship")))
+      rounds.play(owner, 1, "sail-to-coast", Obj("type" -> "sail", "from" -> "SGP", "to" -> "IDN", "army" -> "battleship"))
+      time += 60_000
+      assert(rounds.tick())
+      status(409)(rounds.play(owner, 1, "attack-hidden-contact", Obj("type" -> "engage", "from" -> "IDN", "army" -> "battleship")))
+      rounds.play(rival, 1, "guard-island", Obj("type" -> "defend", "from" -> "IDN", "army" -> "soldiers"))
+      rounds.play(owner, 1, "ground-attack", Obj("type" -> "attack", "from" -> "SGP", "to" -> "IDN", "army" -> "soldiers"))
+      rounds.play(owner, 1, "coastal-support", Obj("type" -> "support", "from" -> "IDN", "to" -> "IDN", "army" -> "battleship"))
+      time += 60_000
+      assert(rounds.tick())
+      val captured = rounds.lobby(owner)("round")
+      assertEquals(captured("owners")("IDN").str, "Owner")
+      assertEquals(captured("match")("fleet")("IDN")("battleship").num.toInt, 1)
+      assert(captured("match")("events").arr.exists(_("title").str == "Battleship supported the attack on Indonesia"))
+      assertEquals(rounds.lobby(rival)("round")("match")("fleet")("IDN")("submarines").num.toInt, 1)
     }
   }

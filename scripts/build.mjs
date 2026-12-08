@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mapCountries, mapNames, neighbors } from '../src/game/board.ts';
 import { artillerySupport, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
 import { airSupport, normalCatalog } from '../src/game/normal-shop.ts';
+import { seaNeighbors, shipStats } from '../src/game/sea.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
@@ -19,8 +20,11 @@ const maps = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fr
   mapCountries(map).map(({ id }) => [id, neighbors(id, map).map(link => link.id)]),
 )]));
 const countries = Object.fromEntries(mapCountries('world').map(({ id, name }) => [id, name]));
+const seaRoutes = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fromEntries(
+  mapCountries(map).map(({ id }) => [id, seaNeighbors(map, id)]).filter(([, lanes]) => lanes.length),
+)]));
 await writeFile(join(output, 'game-data.json'), JSON.stringify({
-  maps, countries, catalog: normalCatalog, groundStats, defendBonus, artillerySupport, airSupport,
+  maps, countries, catalog: normalCatalog, groundStats, defendBonus, artillerySupport, airSupport, seaRoutes, shipStats,
   dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
 }));
 

@@ -151,8 +151,8 @@ export class GameMap {
     }
 
     const routes = routeOrigin ? connections.map(({ id, kind }) => ({ from: routeOrigin, to: id, kind })) : [];
-    const pendingRoutes = match?.orders.filter(order => order.action !== 'defend').map(({ from, to }) => ({
-      from, to, kind: neighbors(from, this.map).find(link => link.id === to)?.kind ?? 'land', queued: true,
+    const pendingRoutes = match?.orders.filter(order => order.from !== order.to).map(({ from, to, action }) => ({
+      from, to, kind: action === 'sail' ? 'sea' as const : neighbors(from, this.map).find(link => link.id === to)?.kind ?? 'land', queued: true,
     })) ?? [];
     this.svg.querySelector('.map-routes')!.innerHTML = [...routes, ...pendingRoutes].map(route => routeLine(this.map, route)).join('');
     this.updateView(selection ?? 'JPN');

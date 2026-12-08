@@ -1,5 +1,6 @@
 import { countryById, hasCountry, mapCountries, neighbors, practiceMap, type CountryId, type MapId } from './board.ts';
 import type { Aircraft } from './normal-shop.ts';
+import type { Fleet } from './sea.ts';
 
 export const OPENING_TREASURY = 5_000_000_000;
 export const DAILY_INCOME = 500_000_000;
@@ -21,9 +22,10 @@ export const groundStats = {
 export const defendBonus = 1;
 export const artillerySupport = { range: 2, strength: 1 };
 export type ArmyOrderAction = 'move' | 'attack' | 'defend' | 'support';
+export type RoundOrderAction = ArmyOrderAction | 'sail' | 'engage';
 type GroundTerritory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
 export type Territory = GroundTerritory & { aircraft?: Partial<Record<Aircraft, number[]>>; airDefense?: boolean };
-export type Order<Kind = ArmyKind> = { id: number; from: CountryId; to: CountryId; army: Kind; action?: ArmyOrderAction };
+export type Order<Kind = ArmyKind> = { id: number; from: CountryId; to: CountryId; army: Kind; action?: RoundOrderAction };
 export type GameEvent = { day: number; title: string; detail: string };
 export type Match<Kind = ArmyKind> = {
   version: 1;
@@ -31,6 +33,7 @@ export type Match<Kind = ArmyKind> = {
   day: number;
   treasury: number;
   territories: Record<CountryId, Territory>;
+  fleet?: Fleet;
   orders: Order<Kind>[];
   nextOrderId: number;
   events: GameEvent[];

@@ -145,6 +145,13 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       Obj("rank" -> rank, "displayName" -> score._1, "countries" -> score._2, "treasury" -> jsonNumber(score._3))
     })
 
+  private def seaContacts(round: Round, accountId: Long): Map[String, Map[String, Int]] =
+    val viewer = round.players.find(_.accountId == accountId).map(_.state)
+    val contacts = round.players.iterator.filter(_.accountId != accountId).flatMap(_.state.fleet.iterator).flatMap { (zone, ships) =>
+      ships.iterator.collect { case (kind, count) if game.data.canDetect(viewer, zone, kind) => ((zone, kind), count) }
+    }.toVector.groupMapReduce(_._1)(_._2)(_ + _)
+    contacts.iterator.toVector.groupMap(_._1._1) { case ((_, kind), count) => kind -> count }.view.mapValues(_.toMap).toMap
+
   def lobby(account: Account): Obj =
     val round = current()
     val seats = db.rows("""SELECT r.account_id,r.country,a.display_name FROM reservations r JOIN accounts a
@@ -161,6 +168,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
         "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
         "airfields" -> Arr.from(round.players.map(_.country)),
+        "seaContacts" -> MatchState.encodeFleet(seaContacts(round, account.id)),
         "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
         "standings" -> (if round.phase == "ended" then standings(round) else Arr()), "audit" -> audit
@@ -237,14 +245,21 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
                 purchased.treasury - player.state.treasury, purchased.treasury)
               (purchased, round.nextOrderId)
             case "cancel" => (game.cancel(player.state, command("order").num.toLong), round.nextOrderId)
-            case action @ ("move" | "attack" | "defend" | "support") =>
+            case action @ ("move" | "attack" | "defend" | "support" | "sail" | "engage") =>
               val origin = command("from").str
-              val destination = if action == "defend" then origin else command("to").str
+              val destination = if action == "defend" || action == "engage" then origin else command("to").str
               val rival = round.ownership.get(destination).exists(_.accountId != account.id)
               if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
               if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
               if action == "support" && !rival then throw RequestError(409, "Choose a country held by a rival to support an attack.")
-              (game.queue(player.state, Order(round.nextOrderId, origin, destination, command("army").str, action)), round.nextOrderId + 1)
+              val order = Order(round.nextOrderId, origin, destination, command("army").str, action)
+              val updated =
+                if game.data.shipStats.contains(order.army) then
+                  if action == "engage" && !seaContacts(round, account.id).contains(origin) then
+                    throw RequestError(409, "There is no visible opposing ship in this sea zone.")
+                  game.queueFleet(player.state, order)
+                else game.queue(player.state, order)
+              (updated, round.nextOrderId + 1)
           db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
             round.id, account.id, requestId, ujson.write(command))
           save(round.copy(nextOrderId = nextOrder, players = round.players.map(p => if p.accountId == account.id then p.copy(state = state) else p)))

@@ -99,8 +99,12 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> text(body,"item"))
     case action @ ("move" | "attack" | "support") if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> action, "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
-    case "support" if data.airSupport.contains(text(body,"army")) =>
+    case "support" if data.airSupport.contains(text(body,"army")) || data.shipStats.contains(text(body,"army")) =>
       Obj("type" -> "support", "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
+    case "sail" if data.shipStats.contains(text(body,"army")) =>
+      Obj("type" -> "sail", "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
+    case "engage" if data.shipStats.contains(text(body,"army")) =>
+      Obj("type" -> "engage", "from" -> country(field(body,"from")), "army" -> text(body,"army"))
     case "defend" if data.groundStats.contains(text(body,"army")) || text(body,"army") == "fighter" =>
       Obj("type" -> "defend", "from" -> country(field(body,"from")), "army" -> text(body,"army"))
     case "cancel" => Obj("type" -> "cancel", "order" -> jsonNumber(positive(field(body,"order"), "order ID")))

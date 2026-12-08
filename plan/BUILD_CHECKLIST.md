@@ -53,7 +53,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** Every World entry is visible and playable, and the same country can be selected from the map and the search list.
 
-**World board playtest.** The same round engine now runs World and Asia Pacific. Tests cover every roster entry, both geometry levels, one movement and income cycle per entry, and map changes with existing reservations. The browser playthrough covers Vatican City by alias and keyboard marker, Cook Islands on a narrow screen, and a live World move into Italy. Dedicated ports, sea zones, and airfields remain open.
+**World board playtest.** The same round engine now runs World and Asia Pacific. Tests cover every roster entry, both geometry levels, one movement and income cycle per entry, and map changes with existing reservations. The browser playthrough covers Vatican City by alias and keyboard marker, Cook Islands on a narrow screen, and a live World move into Italy.
 
 ## Stage 3 — Add admin and round controls
 
@@ -81,13 +81,15 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
 
-**Ground gameplay available.** A running World or Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, ground attacks, and defenses resolve on the Scala server. The country panel shows legal destinations and unit stats. Tests cover guarded ties, capture and Industrial Complex transfer before the payout, paused combat orders, and later orders canceled when their army is lost. The full shop, naval and air combat, and fog of war remain open.
+**Ground gameplay available.** A running World or Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, ground attacks, and defenses resolve on the Scala server. The country panel shows legal destinations and unit stats. Tests cover guarded ties, capture and Industrial Complex transfer before the payout, paused combat orders, and later orders canceled when their army is lost.
 
 **Artillery playtest.** The $1B Artillery supports one attack within two board links while remaining stationed. The map shows targets in range. Tests cover supported capture, range and placement checks, and unused support orders.
 
 **Treasury playtest.** The Scala server saves each player's opening balance, purchases and daily payouts in the same transaction as round changes. The shared board shows the player's 20 latest entries. Two browser sessions verified a $2B purchase, a $1B payout for one country with a complex, a $500M payout for a country by itself, and private history after reconnect. Server tests verify that a captured complex pays its new owner and that pauses, restarts and purchase retries preserve the ledger.
 
-**Air playtest.** The shared shop lists all 11 normal items at their planned prices. Seven can be purchased and deployed. Starting seats serve as fixed airfields, including after capture. Fighter Jets can support an attack within two board links or intercept over their base. The AC-130 supports from up to three links away and rests one game day after a mission. Triple A guns protect their country from the first air support mission each day. Two browser sessions verified airfield placement, target previews, a supported capture, and the visible cooldown. Server tests cover separate interceptions and cooldown persistence. Port deployment and the one-use inventory flow remain open.
+**Air playtest.** Starting seats serve as fixed airfields, including after capture. Fighter Jets can support an attack within two board links or intercept over their base. The AC-130 supports from up to three links away and rests one game day after a mission. Triple A guns protect their country from the first air support mission each day. Two browser sessions verified airfield placement, target previews, a supported capture, and the visible cooldown. Server tests cover separate interceptions and cooldown persistence.
+
+**Naval playtest.** Destroyers, Submarines, and Battleships deploy from owned ports. World has 86 port zones and Asia Pacific has 13. Two browser sessions verified purchase, sailing into rival waters, local submarine detection, and an engagement. Server tests cover landlocked deployment rejection, repeat purchases, canceled orders after ship loss, and Battleship support during a coastal capture. Ten normal shop items are playable. The one-use inventory flow and broader fog of war remain open.
 
 ## Stage 5 — Add rich items and late-game rules
 

@@ -24,11 +24,12 @@ Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser f
 
 3. Finish or skip the briefing, then reserve a country. Click the map or use the search and country picker. Try **Holy See** to find Vatican City or zoom into the selected country. A separate browser profile and test address can join as a second player.
 4. An owner starts the round from **Round controls**. Inspect an owned country to buy Soldiers, Tanks, Artillery, an Industrial Complex, or Triple A guns. Fighter Jets and AC-130s deploy at airfields in starting countries. Choose **Move**, **Attack**, **Defend**, or **Support** based on the unit. Orders resolve at the day boundary before income is paid.
-5. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
+5. Buy Destroyers, Submarines, or a Battleship in an owned port. Inspect a coastal country to see its sea zone, available ships and visible contacts. Fleets can sail to neighboring sea zones, engage local contacts, and support coastal attacks with a Battleship.
+6. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
 
 Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.
 
-Artillery costs $1B and adds 1 defense while stationed. It moves only between countries you control. A **Support** order adds 1 strength to the next eligible attack you send against the selected rival country that day, up to two board links from the Artillery. Only one support order applies per attack. Artillery stays where it is stationed during support. If no attack uses the order, it expires at the day boundary.
+Artillery costs $1B and adds 1 defense while stationed. It moves only between countries you control. A **Support** order adds 1 strength to the next eligible attack you send against the selected rival country that day, up to two board links from the Artillery. Each attack can use one Artillery order, one aircraft order and one Battleship order. Artillery stays where it is stationed during support. If no attack uses the order, it expires at the day boundary.
 
 For a local owner playtest, start the server from PowerShell with the following settings. Sign up or sign in as `host@bsd48.org` and verify it through the inbox. The first verified account matching `AW3_OWNER_EMAIL` gains the owner role. The owner can pause and resume the timer, end the round with a recently verified sign-in, and open the next lobby.
 
@@ -44,7 +45,7 @@ New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in 
 
 Open **Manage admins** from **Round controls** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
 
-The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. The shared shop previews the prices and roles for planned naval units and one-use inventory purchases. Deployment email is a future milestone.
+The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. The shared shop supports 10 of the 11 normal items. The one-use inventory item is listed at its planned price. Deployment email is a future milestone.
 
 ## Hosting
 
@@ -67,7 +68,7 @@ The build writes browser files and a generated board and shop catalog to `dist/`
 
 Both maps use Natural Earth 1:50m Admin 0 country geometry from release v5.1.2. World has a lighter overview and loads the detailed geometry on zoom. Hatching marks disputed areas, and Antarctica and dependencies outside the approved roster are board-only. [Pinned Natural Earth source](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_countries.geojson)
 
-`src/game/world-roster.ts` is the playable roster. `scripts/world-map-source.mjs` maps source IDs to AW3 IDs and records hand-authored links for islands and exceptions. The importer derives the other land links from shared boundaries and checks that all playable entries can reach the board. World links are abstract game connections. The server uses them for the starter units. Dedicated naval and air staging remain future work.
+`src/game/world-roster.ts` is the playable roster. `scripts/world-map-source.mjs` maps source IDs to AW3 IDs and records hand-authored links for islands and exceptions. The importer derives the other land links from shared boundaries and checks that all playable entries can reach the board. Shared rounds use separate fleet routes from `src/game/sea.ts`. That board combines island links with authored coastal lanes and uses the coastal country names for port zones. Starting countries host the playtest airfields.
 
 ```sh
 node scripts/import-map.mjs path/to/ne_50m_admin_0_countries.geojson

@@ -26,6 +26,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val state = states(id)
     states(id) = state.copy(events = GameEvent(next.day, title, detail) +: state.events)
 
+  private val naval = new NavalOrders(round, game.data, states, report)
+
   private def setTerritory(id: Long, country: String, territory: Territory): Unit =
     val state = states(id)
     states(id) = state.copy(territories = state.territories.updated(country, territory))
@@ -97,12 +99,13 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val defending = states(defender).territories(order.to)
     val artillery = useArtillery(attacker, order.to)
     val air = useAirSupport(attacker, defender, order.to)
-    val strike = game.data.groundStats(order.army).attack + artillery + air
+    val sea = naval.useSupport(attacker, order.to, supportByTarget.getOrElse((attacker, order.to), Vector.empty), spentSupport)
+    val strike = game.data.groundStats(order.army).attack + artillery + air + sea
     val shield = kinds.map { army =>
       defending.armies(army) * game.data.groundStats(army).defense + guards.getOrElse((defender, order.to, army), 0) * game.data.defendBonus
     }.sum
     val supportDetails = Vector(Option.when(artillery > 0)(s"$artillery from Artillery"),
-      Option.when(air > 0)(s"$air from air support")).flatten
+      Option.when(air > 0)(s"$air from air support"), Option.when(sea > 0)(s"$sea from naval support")).flatten
     val bonus = if supportDetails.isEmpty then "" else supportDetails.mkString(", including ", " and ", "")
     val score = s"Attack $strike vs defense $shield$bonus."
     val armyLabel = game.data.catalog(order.army).name
@@ -150,7 +153,12 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         if !blocked then owners(order.to) = id
 
   def resolve(): Round =
-    orders.foreach { (id, order) => if order.action == "move" || order.action == "attack" then execute(id, order) }
+    orders.foreach { (id, order) =>
+      order.action match
+        case "move" | "attack" => execute(id, order)
+        case "sail" | "engage" => naval.execute(id, order)
+        case _ => ()
+    }
     support.foreach { (id, order) =>
       if !spentSupport.contains(order.id) then
         val kind = game.data.catalog(order.army).name
