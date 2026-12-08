@@ -87,6 +87,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Treasury playtest.** The Scala server saves each player's opening balance, purchases and daily payouts in the same transaction as round changes. The shared board shows the player's 20 latest entries. Two browser sessions verified a $2B purchase, a $1B payout for one country with a complex, a $500M payout for a country by itself, and private history after reconnect. Server tests verify that a captured complex pays its new owner and that pauses, restarts and purchase retries preserve the ledger.
 
+**Air playtest.** The shared shop lists all 11 normal items at their planned prices. Seven can be purchased and deployed. Starting seats serve as fixed airfields, including after capture. Fighter Jets can support an attack within two board links or intercept over their base. The AC-130 supports from up to three links away and rests one game day after a mission. Triple A guns protect their country from the first air support mission each day. Two browser sessions verified airfield placement, target previews, a supported capture, and the visible cooldown. Server tests cover separate interceptions and cooldown persistence. Port deployment and the one-use inventory flow remain open.
+
 ## Stage 5 — Add rich items and late-game rules
 
 - [ ] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility.

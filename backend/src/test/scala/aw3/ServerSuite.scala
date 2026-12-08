@@ -360,3 +360,97 @@ final class ServerSuite extends FunSuite:
       assert(events.exists(event => event("title").str == "Thailand captured" && event("detail").str.contains("Attack 3 vs defense 2")))
     }
   }
+
+  test("aircraft require an owned airfield and an AC-130 rests after a successful support mission") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data)
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "wing@bsd48.org", "Wing"))).get
+      val remote = accounts.session(Some(verified(accounts, "remote@bsd48.org", "Remote"))).get
+      val distant = accounts.session(Some(verified(accounts, "distant@bsd48.org", "Distant"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("THA"))
+      rounds.reserve(remote, 1, Some("JPN"))
+      rounds.reserve(distant, 1, Some("GBR"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def view = rounds.lobby(owner)("round")
+      def purchase(at: String, item: String) = Obj("type" -> "purchase", "country" -> at, "item" -> item)
+      def order(action: String, from: String, to: String, army: String) =
+        Obj("type" -> action, "from" -> from, "to" -> to, "army" -> army)
+      assertEquals(view("airfields").arr.map(_.str).toSet, Set("SGP", "THA", "JPN", "GBR"))
+      rounds.play(owner, 1, "buy-ac130", purchase("SGP", "ac130"))
+      rounds.play(owner, 1, "buy-ac130", purchase("SGP", "ac130"))
+      assertEquals(view("treasuryHistory")(0)("amount").num.toLong, -3_000_000_000L)
+      assertEquals(view("treasuryHistory").arr.size, 2)
+      status(409)(rounds.play(owner, 1, "foreign-airfield", purchase("THA", "fighter")))
+      status(409)(rounds.play(owner, 1, "early-ship", purchase("SGP", "submarines")))
+      status(409)(rounds.play(owner, 1, "early-inventory", purchase("SGP", "nuke")))
+      status(409)(rounds.play(owner, 1, "out-of-range", order("support", "SGP", "GBR", "ac130")))
+      rounds.play(owner, 1, "claim-malaysia", order("move", "SGP", "MYS", "soldiers"))
+      time += 60_000
+      assert(rounds.tick())
+      status(409)(rounds.play(owner, 1, "requires-airfield", purchase("MYS", "fighter")))
+      rounds.play(rival, 1, "guard-with-soldiers", order("defend", "THA", "THA", "soldiers"))
+      rounds.play(owner, 1, "attack-thailand", order("attack", "MYS", "THA", "soldiers"))
+      val support = order("support", "SGP", "THA", "ac130")
+      rounds.play(owner, 1, "air-support", support)
+      status(409)(rounds.play(owner, 1, "double-book-aircraft", support))
+      time += 60_000
+      assert(rounds.tick())
+      assertEquals(view("owners")("THA").str, "Owner")
+      assertEquals(view("match")("territories")("SGP")("aircraft")("ac130")(0).num.toInt, 4)
+      assert(!view("match")("territories")("THA").obj.contains("aircraft"))
+      assert(view("match")("events").arr.exists(_("title").str == "AC-130 supported the attack on Thailand"))
+
+      val reopened = new Rounds(db, game, now, 60_000)
+      val nextSupport = order("support", "SGP", "JPN", "ac130")
+      status(409)(reopened.play(owner, 1, "rest-day", nextSupport))
+      time += 60_000
+      assert(reopened.tick())
+      assertEquals(reopened.lobby(owner)("round")("match")("territories")("SGP")("aircraft")("ac130")(0).num.toInt, 4)
+      reopened.play(owner, 1, "after-rest", nextSupport)
+      assertEquals(reopened.lobby(owner)("round")("match")("orders")(0)("army").str, "ac130")
+    }
+  }
+
+  test("Triple A guns and a guarding fighter intercept separate sorties at the same day boundary") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "wing@bsd48.org", "Wing"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def buy(account: Account, id: String, country: String, item: String): Unit =
+        rounds.play(account, 1, id, Obj("type" -> "purchase", "country" -> country, "item" -> item))
+      buy(rival, "anti-air", "MYS", "aaa")
+      status(409)(buy(rival, "second-aa", "MYS", "aaa"))
+      buy(rival, "interceptor", "MYS", "fighter")
+      buy(rival, "defending-tank", "MYS", "tanks")
+      buy(owner, "first-fighter", "SGP", "fighter")
+      buy(owner, "second-fighter", "SGP", "fighter")
+      buy(owner, "another-soldier", "SGP", "soldiers")
+      rounds.play(rival, 1, "intercept", Obj("type" -> "defend", "from" -> "MYS", "army" -> "fighter"))
+      for index <- 1 to 2 do
+        rounds.play(owner, 1, s"attack-$index", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
+        rounds.play(owner, 1, s"sortie-$index", Obj("type" -> "support", "from" -> "SGP", "to" -> "MYS", "army" -> "fighter"))
+      time += 60_000
+      assert(rounds.tick())
+      val attacker = rounds.lobby(owner)("round")("match")
+      val interceptions = attacker("events").arr.filter(_("title").str == "Air support over Malaysia intercepted")
+      assertEquals(interceptions.size, 2)
+      assert(interceptions(0)("detail").str.startsWith("A defending Fighter Jet"))
+      assert(interceptions(1)("detail").str.startsWith("Triple A guns"))
+      assertEquals(attacker("territories")("SGP")("aircraft")("fighter").arr.map(_.num.toInt).toVector, Vector(2, 2))
+      val defended = rounds.lobby(rival)("round")
+      assertEquals(defended("owners")("MYS").str, "Wing")
+      assert(defended("match")("territories")("MYS")("airDefense").bool)
+    }
+  }

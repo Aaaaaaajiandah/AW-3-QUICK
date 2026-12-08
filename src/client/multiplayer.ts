@@ -362,7 +362,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     }, true));
     const feedback: Record<string, string> = {
       purchase: 'Purchase complete.', cancel: 'Order canceled.', move: 'Movement queued for the next day.',
-      attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.', support: 'Artillery support queued for the next day.',
+      attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.', support: 'Support queued for the next day.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
   }

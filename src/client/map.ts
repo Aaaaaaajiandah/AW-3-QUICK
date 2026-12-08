@@ -56,7 +56,7 @@ export class GameMap {
   private readonly overview: Geometry[];
   private detail: Geometry[] | null = null;
   private shown: Geometry[] | null = null;
-  private state: { selection: CountryId | null; match: Match | null; origin: CountryId | null; rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId> } | null = null;
+  private state: { selection: CountryId | null; match: Match<string> | null; origin: CountryId | null; rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId> } | null = null;
 
   constructor(svg: SVGSVGElement, geometry: Geometry[], map: MapId) {
     this.svg = svg;
@@ -133,7 +133,7 @@ export class GameMap {
     this.svg.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
   }
 
-  update(selection: CountryId | null, match: Match | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>) {
+  update(selection: CountryId | null, match: Match<string> | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>) {
     this.state = { selection, match, origin, rivals, targets };
     const routeOrigin = origin ?? selection;
     const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];

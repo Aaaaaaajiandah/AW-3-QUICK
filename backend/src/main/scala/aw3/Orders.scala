@@ -10,6 +10,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val support = orders.collect { case (id, order) if order.action == "support" => (id, order) }
   private val supportByTarget = support.groupMap((id, order) => (id, order.to))(_._2)
   private val spentSupport = mutable.Set.empty[Long]
+  private val spentAirDefense = mutable.Set.empty[String]
   private val kinds = game.data.groundStats.keys.toVector
   private type ArmyKey = (Long, String, String)
   private val guards = mutable.Map.from(orders.collect { case (id, order) if order.action == "defend" =>
@@ -37,9 +38,9 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     available(key) = math.min(available.getOrElse(key, 0), remaining.armies(army) - guarded)
     setTerritory(id, country, remaining)
 
-  private def useSupport(attacker: Long, target: String): Int =
+  private def useArtillery(attacker: Long, target: String): Int =
     val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
-      !spentSupport.contains(order.id) && owners.get(order.from).contains(attacker) &&
+      order.army == "artillery" && !spentSupport.contains(order.id) && owners.get(order.from).contains(attacker) &&
         available.getOrElse((attacker, order.from, order.army), 0) > 0
     }
     ready.fold(0) { order =>
@@ -51,16 +52,59 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       game.data.artillerySupport.strength
     }
 
+  private def fly(id: Long, from: String, aircraft: String): Unit =
+    val territory = states(id).territories(from)
+    val days = territory.aircraft(aircraft)
+    val index = days.indexWhere(_ <= round.day)
+    val readyDay = round.day + 1 + game.data.airSupport(aircraft).restDays
+    setTerritory(id, from, territory.copy(aircraft = territory.aircraft.updated(aircraft, days.updated(index, readyDay))))
+
+  private def useAirSupport(attacker: Long, defender: Long, target: String): Int =
+    val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
+      game.data.airSupport.contains(order.army) && !spentSupport.contains(order.id) &&
+        owners.get(order.from).contains(attacker) &&
+        states(attacker).territories(order.from).readyAircraft(order.army, round.day) >
+          guards.getOrElse((attacker, order.from, order.army), 0)
+    }
+    ready.fold(0) { order =>
+      spentSupport += order.id
+      fly(attacker, order.from, order.army)
+      val defending = states(defender).territories(target)
+      val interceptor = (defender, target, "fighter")
+      val country = game.data.label(target)
+      val aircraft = game.data.catalog(order.army).name
+      val counter =
+        if defending.airDefense && spentAirDefense.add(target) then Some("Triple A guns")
+        else if guards.getOrElse(interceptor, 0) > 0 && defending.readyAircraft("fighter", round.day) > 0 then
+          fly(defender, target, "fighter")
+          guards(interceptor) -= 1
+          Some("A defending Fighter Jet")
+        else None
+      counter match
+        case Some(label) =>
+          report(attacker, s"Air support over $country intercepted", s"$label turned back your $aircraft. It returned to its airfield.")
+          report(defender, s"Air support over $country intercepted", s"$label turned back an opposing $aircraft.")
+          0
+        case None =>
+          val strength = game.data.airSupport(order.army).strength
+          report(attacker, s"$aircraft supported the attack on $country",
+            s"Air support added $strength attack strength. The aircraft returned to its airfield.")
+          strength
+    }
+
   private def combat(attacker: Long, defender: Long, order: Order): Unit =
     val target = game.data.label(order.to)
     val defending = states(defender).territories(order.to)
-    val bonus = useSupport(attacker, order.to)
-    val strike = game.data.groundStats(order.army).attack + bonus
+    val artillery = useArtillery(attacker, order.to)
+    val air = useAirSupport(attacker, defender, order.to)
+    val strike = game.data.groundStats(order.army).attack + artillery + air
     val shield = kinds.map { army =>
       defending.armies(army) * game.data.groundStats(army).defense + guards.getOrElse((defender, order.to, army), 0) * game.data.defendBonus
     }.sum
-    val score = if bonus > 0 then s"Attack $strike vs defense $shield, including $bonus from Artillery."
-      else s"Attack $strike vs defense $shield."
+    val supportDetails = Vector(Option.when(artillery > 0)(s"$artillery from Artillery"),
+      Option.when(air > 0)(s"$air from air support")).flatten
+    val bonus = if supportDetails.isEmpty then "" else supportDetails.mkString(", including ", " and ", "")
+    val score = s"Attack $strike vs defense $shield$bonus."
     val armyLabel = game.data.catalog(order.army).name
 
     if strike > shield then
@@ -109,7 +153,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     orders.foreach { (id, order) => if order.action == "move" || order.action == "attack" then execute(id, order) }
     support.foreach { (id, order) =>
       if !spentSupport.contains(order.id) then
-        report(id, s"Artillery support for ${game.data.label(order.to)} skipped",
-          "No eligible attack used this order. Any surviving Artillery stayed where it was stationed.")
+        val kind = game.data.catalog(order.army).name
+        report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day))))

@@ -160,6 +160,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
         "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
+        "airfields" -> Arr.from(round.players.map(_.country)),
         "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
         "standings" -> (if round.phase == "ended" then standings(round) else Arr()), "audit" -> audit
@@ -230,7 +231,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
             case "purchase" =>
               val country = command("country").str
               val item = command("item").str
-              val purchased = game.purchase(player.state, country, item)
+              val purchased = game.purchase(player.state, country, item, round.players.exists(_.country == country))
               val description = s"${game.data.catalog(item).name} · ${game.data.label(country)}"
               recordTreasury(round.id, account.id, s"purchase:$requestId", round.day, description,
                 purchased.treasury - player.state.treasury, purchased.treasury)

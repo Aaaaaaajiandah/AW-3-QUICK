@@ -1,4 +1,5 @@
 import { countryById, hasCountry, mapCountries, neighbors, practiceMap, type CountryId, type MapId } from './board.ts';
+import type { Aircraft } from './normal-shop.ts';
 
 export const OPENING_TREASURY = 5_000_000_000;
 export const DAILY_INCOME = 500_000_000;
@@ -20,16 +21,17 @@ export const groundStats = {
 export const defendBonus = 1;
 export const artillerySupport = { range: 2, strength: 1 };
 export type ArmyOrderAction = 'move' | 'attack' | 'defend' | 'support';
-export type Territory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
-export type Order = { id: number; from: CountryId; to: CountryId; army: ArmyKind; action?: ArmyOrderAction };
+type GroundTerritory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
+export type Territory = GroundTerritory & { aircraft?: Partial<Record<Aircraft, number[]>>; airDefense?: boolean };
+export type Order<Kind = ArmyKind> = { id: number; from: CountryId; to: CountryId; army: Kind; action?: ArmyOrderAction };
 export type GameEvent = { day: number; title: string; detail: string };
-export type Match = {
+export type Match<Kind = ArmyKind> = {
   version: 1;
   map?: MapId;
   day: number;
   treasury: number;
   territories: Record<CountryId, Territory>;
-  orders: Order[];
+  orders: Order<Kind>[];
   nextOrderId: number;
   events: GameEvent[];
 };
@@ -54,17 +56,17 @@ export function startMatch(home: CountryId, map: MapId = practiceMap): Match {
   };
 }
 
-export function dailyIncome(match: Match) {
+export function dailyIncome(match: Pick<Match, 'territories'>) {
   return Object.values(match.territories).reduce((income, territory) => (
     income + (territory.owned ? DAILY_INCOME * (1 + Number(territory.industry)) : 0)
   ), 0);
 }
 
-export function availableArmies(match: Match, id: CountryId, army: ArmyKind) {
+export function availableArmies(match: Match<string>, id: CountryId, army: ArmyKind) {
   return (match.territories[id][army] ?? 0) - match.orders.filter(order => order.from === id && order.army === army).length;
 }
 
-export function purchaseProblem(match: Match, place: CountryId, item: ItemId) {
+export function purchaseProblem(match: Pick<Match, 'territories' | 'treasury'>, place: CountryId, item: ItemId) {
   const territory = match.territories[place];
   if (!territory?.owned) return 'Select a country you control.';
   if (item === 'industry' && territory.industry) return 'This country already has a complex.';

@@ -1,5 +1,6 @@
 import type { CountryId, MapId } from './board.ts';
 import type { Match } from './rules.ts';
+import type { RoundArmy } from './normal-shop.ts';
 
 export type IntroState = 'pending' | 'completed' | 'skipped';
 export type AccountRole = 'player' | 'admin' | 'owner';
@@ -36,7 +37,8 @@ export type RoundView = {
   durationDays: number;
   activeMs: number;
   owners: Partial<Record<CountryId, string>>;
-  match: Match | null;
+  match: Match<RoundArmy> | null;
+  airfields: CountryId[];
   treasuryHistory: TreasuryEntry[];
   standings: RoundStanding[];
   audit: RoundAudit[];
