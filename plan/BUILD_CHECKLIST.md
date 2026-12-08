@@ -72,16 +72,20 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 ## Stage 4 — Build the economy and regular gameplay
 
 - [ ] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
-- [ ] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
+- [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
 - [ ] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
 - [ ] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
 - [ ] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
 - [ ] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
-- [ ] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
+- [x] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
 
 **Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
 
-**Ground gameplay available.** A running World or Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, ground attacks, and defenses resolve on the Scala server. The country panel shows legal destinations and unit stats. Tests cover guarded ties, capture and Industrial Complex transfer before the payout, paused combat orders, and later orders canceled when their army is lost. The full shop, naval and air combat, fog of war, and production ledger remain open.
+**Ground gameplay available.** A running World or Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, ground attacks, and defenses resolve on the Scala server. The country panel shows legal destinations and unit stats. Tests cover guarded ties, capture and Industrial Complex transfer before the payout, paused combat orders, and later orders canceled when their army is lost. The full shop, naval and air combat, and fog of war remain open.
+
+**Artillery playtest.** The $1B Artillery supports one attack within two board links while remaining stationed. The map shows targets in range. Tests cover supported capture, range and placement checks, and unused support orders.
+
+**Treasury playtest.** The Scala server saves each player's opening balance, purchases and daily payouts in the same transaction as round changes. The shared board shows the player's 20 latest entries. Two browser sessions verified a $2B purchase, a $1B payout for one country with a complex, a $500M payout for a country by itself, and private history after reconnect. Server tests verify that a captured complex pays its new owner and that pauses, restarts and purchase retries preserve the ledger.
 
 ## Stage 5 — Add rich items and late-game rules
 

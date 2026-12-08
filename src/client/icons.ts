@@ -11,6 +11,7 @@ const paths = {
   flag: '<path d="M6 21V4m0 1c4-4 8 4 13 0v10c-5 4-9-4-13 0"/>',
   soldiers: '<circle cx="12" cy="8" r="3"/><path d="M6 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M8 8h8"/>',
   tanks: '<path d="M5 12h14l2 3v3H3v-3l2-3zm3 0V8h7v4m0-3h6M7 15h.1m4.9 0h.1m4.9 0h.1"/>',
+  artillery: '<circle cx="8" cy="16" r="4"/><path d="m8 12 11-7 2 3-10 7m1 2 7 3H9"/>',
   industry: '<path d="M4 20V9l6 4V9l6 4V5h4v15zM8 17h1m4 0h1m3 0h1"/>',
   globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
 } as const;

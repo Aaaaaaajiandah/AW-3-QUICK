@@ -3,7 +3,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { mapCountries, mapNames, neighbors } from '../src/game/board.ts';
-import { catalog, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
+import { artillerySupport, catalog, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
@@ -19,7 +19,7 @@ const maps = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fr
 )]));
 const countries = Object.fromEntries(mapCountries('world').map(({ id, name }) => [id, name]));
 await writeFile(join(output, 'game-data.json'), JSON.stringify({
-  maps, countries, catalog, groundStats, defendBonus, dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
+  maps, countries, catalog, groundStats, defendBonus, artillerySupport, dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
 }));
 
 for await (const source of glob('src/**/*.{ts,css}', { cwd: root })) {

@@ -6,10 +6,16 @@ import ujson.{Arr, Num, Obj, Value}
 // Keep whole-number fields compatible with the TypeScript client and existing SQLite snapshots.
 private[aw3] def jsonNumber(value: Long): Num = Num(value.toDouble)
 
-final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: Boolean):
-  def armies(army: String): Int = if army == "soldiers" then soldiers else tanks
-  def change(army: String, amount: Int): Territory =
-    if army == "soldiers" then copy(soldiers = soldiers + amount) else copy(tanks = tanks + amount)
+final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: Boolean, artillery: Int = 0):
+  def armies(army: String): Int = army match
+    case "soldiers" => soldiers
+    case "tanks" => tanks
+    case "artillery" => artillery
+
+  def change(army: String, amount: Int): Territory = army match
+    case "soldiers" => copy(soldiers = soldiers + amount)
+    case "tanks" => copy(tanks = tanks + amount)
+    case "artillery" => copy(artillery = artillery + amount)
 
 final case class Order(id: Long, from: String, to: String, army: String, action: String = "move")
 final case class GameEvent(day: Int, title: String, detail: String)
@@ -19,7 +25,8 @@ final case class MatchState(version: Int, map: String, day: Int, treasury: Long,
 object MatchState:
   def decode(value: Value, map: String): MatchState =
     val territories = value("territories").obj.iterator.map { (id, territory) =>
-      id -> Territory(territory("owned").bool, territory("soldiers").num.toInt, territory("tanks").num.toInt, territory("industry").bool)
+      id -> Territory(territory("owned").bool, territory("soldiers").num.toInt, territory("tanks").num.toInt,
+        territory("industry").bool, territory.obj.get("artillery").fold(0)(_.num.toInt))
     }.toMap
     val orders = value("orders").arr.iterator.map(order =>
       Order(order("id").num.toLong, order("from").str, order("to").str, order("army").str,
@@ -32,7 +39,7 @@ object MatchState:
   def encode(state: MatchState): Obj = Obj(
     "version" -> state.version, "map" -> state.map, "day" -> state.day, "treasury" -> jsonNumber(state.treasury),
     "territories" -> Obj.from(state.territories.iterator.map((id, territory) => id -> Obj("owned" -> territory.owned,
-      "soldiers" -> territory.soldiers, "tanks" -> territory.tanks, "industry" -> territory.industry))),
+      "soldiers" -> territory.soldiers, "tanks" -> territory.tanks, "industry" -> territory.industry, "artillery" -> territory.artillery))),
     "orders" -> Arr.from(state.orders.map(order => Obj("id" -> jsonNumber(order.id), "from" -> order.from, "to" -> order.to,
       "army" -> order.army, "action" -> order.action))),
     "nextOrderId" -> jsonNumber(state.nextOrderId),
@@ -41,10 +48,24 @@ object MatchState:
 
 final case class ShopItem(name: String, price: Long)
 final case class GroundStats(attack: Int, defense: Int)
+final case class ArtillerySupport(range: Int, strength: Int)
 final case class GameData(maps: Map[String, Map[String, Set[String]]], countries: Map[String, String], catalog: Map[String, ShopItem],
-    openingTreasury: Long, dailyIncome: Long, groundStats: Map[String, GroundStats], defendBonus: Int):
+    openingTreasury: Long, dailyIncome: Long, groundStats: Map[String, GroundStats], defendBonus: Int, artillerySupport: ArtillerySupport):
   def hasCountry(map: String, id: String): Boolean = maps.get(map).exists(_.contains(id))
   def label(id: String): String = countries(id)
+
+  def withinRange(map: String, origin: String, target: String, range: Int): Boolean =
+    if origin == target then return false
+    val links = maps(map)
+    var reached = Set(origin)
+    var frontier = reached
+    var distance = 0
+    while distance < range && frontier.nonEmpty do
+      frontier = frontier.flatMap(id => links.getOrElse(id, Set.empty)) -- reached
+      if frontier.contains(target) then return true
+      reached ++= frontier
+      distance += 1
+    false
 
 object GameData:
   def load(path: Path): GameData =
@@ -55,8 +76,9 @@ object GameData:
     val countries = data("countries").obj.iterator.map((id, name) => id -> name.str).toMap
     val catalog = data("catalog").obj.iterator.map((id, item) => id -> ShopItem(item("name").str, item("price").num.toLong)).toMap
     val ground = data("groundStats").obj.iterator.map((id, stats) => id -> GroundStats(stats("attack").num.toInt, stats("defense").num.toInt)).toMap
+    val support = data("artillerySupport")
     GameData(maps, countries, catalog, data("openingTreasury").num.toLong, data("dailyIncome").num.toLong,
-      ground, data("defendBonus").num.toInt)
+      ground, data("defendBonus").num.toInt, ArtillerySupport(support("range").num.toInt, support("strength").num.toInt))
 
 final class Game(val data: GameData):
   def start(home: String, map: String): MatchState =
@@ -81,11 +103,21 @@ final class Game(val data: GameData):
     val reserved = state.orders.count(existing => existing.from == order.from && existing.army == order.army)
     if !state.territories.get(order.from).exists(territory => territory.owned && territory.armies(order.army) > reserved) then
       throw RequestError(409, "There is no available army in this country.")
-    if order.action != "defend" && !data.maps(state.map).get(order.from).exists(_.contains(order.to)) then
-      throw RequestError(409, "Choose a linked destination.")
+    order.action match
+      case "support" =>
+        if order.army != "artillery" then throw RequestError(409, "A support order requires Artillery.")
+        if !data.withinRange(state.map, order.from, order.to, data.artillerySupport.range) then
+          throw RequestError(409, "Choose a rival country within Artillery range.")
+      case "move" | "attack" =>
+        if !data.maps(state.map).get(order.from).exists(_.contains(order.to)) then throw RequestError(409, "Choose a linked destination.")
+        if order.army == "artillery" then
+          if order.action == "attack" then throw RequestError(409, "Artillery supports an attack. Choose Soldiers or Tanks to attack directly.")
+          if !state.territories(order.to).owned then throw RequestError(409, "Artillery can only move between countries you control.")
+      case _ => ()
     val (title, detail) = order.action match
       case "defend" => ("Defense order queued", s"${data.catalog(order.army).name} will defend ${data.label(order.from)}.")
       case "attack" => ("Attack order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "support" => ("Artillery support queued", s"${data.label(order.from)} will support an attack on ${data.label(order.to)}.")
       case _ => ("Movement order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
     state.copy(orders = state.orders :+ order, nextOrderId = order.id + 1, events = GameEvent(
       state.day, title, detail) +: state.events)
@@ -95,6 +127,7 @@ final class Game(val data: GameData):
     val (title, detail) = order.action match
       case "attack" => ("Attack order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "defend" => ("Defense order canceled", data.label(order.from))
+      case "support" => ("Artillery support canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case _ => ("Movement order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
     state.copy(orders = state.orders.filterNot(_.id == id), events = GameEvent(
       state.day, title, detail) +: state.events)

@@ -25,6 +25,7 @@ export type RoundPhase = 'lobby' | 'running' | 'paused' | 'ended';
 export type RoundAction = 'map' | 'start' | 'pause' | 'resume' | 'end' | 'new';
 export type RoundStanding = { rank: number; displayName: string; countries: number; treasury: number };
 export type RoundAudit = { action: RoundAction | 'time-limit'; actor: string; at: number };
+export type TreasuryEntry = { day: number; description: string; amount: number; balance: number };
 export type RoundView = {
   id: number;
   map: MapId;
@@ -36,6 +37,7 @@ export type RoundView = {
   activeMs: number;
   owners: Partial<Record<CountryId, string>>;
   match: Match | null;
+  treasuryHistory: TreasuryEntry[];
   standings: RoundStanding[];
   audit: RoundAudit[];
 };

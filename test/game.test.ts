@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { countries, neighbors, type CountryId } from '../src/game/board.ts';
+import { countries, countriesWithin, neighbors, type CountryId } from '../src/game/board.ts';
 import { advanceDay, availableArmies, cancelOrder, dailyIncome, purchase, queueMove, startMatch } from '../src/game/rules.ts';
 
 test('all prototype countries can start and reach the rest of the board', () => {
@@ -46,4 +46,20 @@ test('a queued army is reserved, can be released, and claims territory before pa
   assert.equal(resolved.territories.MYS.owned, true);
   assert.equal(resolved.treasury, 6_000_000_000);
   assert.equal(queued.orders.length, 1);
+});
+
+test('practice artillery costs $1B and moves between friendly countries only', () => {
+  const opening = purchase(startMatch('SGP'), 'SGP', 'artillery');
+  assert.equal(opening.treasury, 4_000_000_000);
+  assert.equal(availableArmies(opening, 'SGP', 'artillery'), 1);
+  assert.throws(() => queueMove(opening, 'SGP', 'MYS', 'artillery'), /countries you control/);
+  const secured = advanceDay(queueMove(opening, 'SGP', 'MYS', 'soldiers'));
+  const relocated = advanceDay(queueMove(secured, 'SGP', 'MYS', 'artillery'));
+  assert.equal(relocated.territories.SGP.artillery, 0);
+  assert.equal(relocated.territories.MYS.artillery, 1);
+  const range = countriesWithin('SGP', 'world', 2);
+  assert.equal(range.get('MYS'), 1);
+  assert.equal(range.get('THA'), 2);
+  assert.equal(range.has('JPN'), false);
+  assert.equal(range.has('SGP'), false);
 });

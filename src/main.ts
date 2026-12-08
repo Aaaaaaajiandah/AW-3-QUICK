@@ -15,7 +15,7 @@ const localMap: MapId = new URLSearchParams(location.search).get('map') === 'asi
 const countries = mapCountries(localMap);
 const saveKey = localMap === 'world' ? 'aw3.local.world.v1' : 'aw3.local.v1';
 const documentElement = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
-const armyKinds: ArmyKind[] = ['soldiers', 'tanks'];
+const armyKinds: ArmyKind[] = ['soldiers', 'tanks', 'artillery'];
 const itemIds: ItemId[] = [...armyKinds, 'industry'];
 const initialCountry: CountryId = localMap === 'world' ? 'CAN' : 'JPN';
 const nameOf = (id: CountryId) => countryById[id].name;
@@ -70,9 +70,13 @@ function save(next: Match | null, confirmation: string) {
   }
 }
 
+function moveDestinations(origin: CountryId, army: ArmyKind) {
+  return neighbors(origin, localMap).filter(({ id }) => army !== 'artillery' || match?.territories[id].owned);
+}
+
 function selectCountry(id: CountryId) {
   if (draft && id !== draft.origin) {
-    if (!neighbors(draft.origin, localMap).some(link => link.id === id)) {
+    if (!moveDestinations(draft.origin, draft.army).some(link => link.id === id)) {
       announce('Choose a highlighted destination.');
       return;
     }
@@ -100,7 +104,7 @@ function updateCountryList() {
 }
 
 function draftPanel(order: Draft) {
-  const destinations = neighbors(order.origin, localMap);
+  const destinations = moveDestinations(order.origin, order.army);
   return `
     <p class="country-region">Movement order</p>
     <h2 id="country-heading" tabindex="-1">${order.destination ? nameOf(order.destination) : 'Choose destination'}</h2>
@@ -143,9 +147,10 @@ function territoryPanel() {
       const stationed = territory?.[army] ?? 0;
       if (!stationed) return '';
       const available = availableArmies(activeMatch, selected, army);
+      const canMove = available > 0 && moveDestinations(selected, army).length > 0;
       const count = available === stationed ? `${stationed} stationed` : `${available} of ${stationed} available`;
       return `<div class="army-row"><span class="army-icon">${icon(army)}</span><div><strong>${catalog[army].name}</strong><span>${count}</span></div>
-        <button class="button secondary" type="button" data-army="${army}" ${available ? '' : 'disabled'}>Move</button></div>`;
+        <button class="button secondary" type="button" data-army="${army}" ${canMove ? '' : 'disabled'}>Move</button></div>`;
     }).join('') || '<p class="country-detail">No armies stationed here.</p>'}</div>
     <button class="button primary full" data-act="open-shop">Open shop</button>`;
 }
@@ -168,7 +173,8 @@ function renderMap() {
     : `<span class="round-state">Country selection</span>`;
   documentElement('territory-content').innerHTML = territoryPanel();
   updateCountryList();
-  atlas?.update(selected, match, draft?.origin ?? null);
+  const targets = draft ? new Set(moveDestinations(draft.origin, draft.army).map(link => link.id)) : undefined;
+  atlas?.update(selected, match, draft?.origin ?? null, undefined, targets);
   zoomIn.disabled = !atlas || atlas.isZoomed;
   zoomOut.disabled = !atlas?.isZoomed;
 
@@ -351,7 +357,7 @@ function setupControls() {
       else if (data.screen === 'map' || data.screen === 'activity' || data.screen === 'multiplayer') screen = data.screen;
       else if (isCountry(data.country)) selectCountry(data.country);
       else if (isCountry(data.destination)) selectCountry(data.destination);
-      else if (data.army === 'soldiers' || data.army === 'tanks') {
+      else if (data.army === 'soldiers' || data.army === 'tanks' || data.army === 'artillery') {
         draft = { origin: selected, army: data.army, destination: null };
         message = '';
       } else if (match && itemIds.includes(data.item as ItemId)) {

@@ -98,3 +98,20 @@ const mapLinks = { world: indexLinks(worldLinks), 'asia-pacific': indexLinks(lin
 export function neighbors(id: CountryId, map: MapId = practiceMap) {
   return mapLinks[map].get(id) ?? [];
 }
+
+export function countriesWithin(origin: CountryId, map: MapId, range: number) {
+  const distances = new Map<CountryId, number>();
+  let frontier = [origin];
+  for (let distance = 1; distance <= range && frontier.length > 0; distance += 1) {
+    const next: CountryId[] = [];
+    for (const country of frontier) {
+      for (const { id } of neighbors(country, map)) {
+        if (id === origin || distances.has(id)) continue;
+        distances.set(id, distance);
+        next.push(id);
+      }
+    }
+    frontier = next;
+  }
+  return distances;
+}

@@ -22,9 +22,38 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       round_id INTEGER NOT NULL REFERENCES rounds(id), account_id INTEGER NOT NULL REFERENCES accounts(id),
       request_id TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (round_id, account_id, request_id)
     );
+    CREATE TABLE IF NOT EXISTS round_treasury (
+      id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id), account_id INTEGER NOT NULL REFERENCES accounts(id),
+      event_key TEXT NOT NULL, day INTEGER NOT NULL, description TEXT NOT NULL, amount INTEGER NOT NULL, balance INTEGER NOT NULL,
+      UNIQUE (round_id, account_id, event_key)
+    );
+    CREATE INDEX IF NOT EXISTS round_treasury_recent ON round_treasury (round_id, account_id, id DESC);
   """)
 
-  db.transaction { if db.one("SELECT id FROM rounds LIMIT 1")(_.getLong(1)).isEmpty then createLobby() }
+  db.transaction {
+    if db.one("SELECT id FROM rounds LIMIT 1")(_.getLong(1)).isEmpty then createLobby()
+    else initializeTreasury(current(), "Balance when ledger tracking began")
+  }
+
+  private def initializeTreasury(round: Round, description: String): Unit =
+    round.players.foreach { player =>
+      val balance = player.state.treasury
+      db.update("""INSERT INTO round_treasury (round_id,account_id,event_key,day,description,amount,balance)
+        VALUES (?,?,'opening',?,?,?,?) ON CONFLICT (round_id,account_id,event_key) DO NOTHING""",
+        round.id, player.accountId, round.day, description, balance, balance)
+    }
+
+  private def recordTreasury(roundId: Long, accountId: Long, key: String, day: Int,
+      description: String, amount: Long, balance: Long): Unit =
+    db.update("""INSERT INTO round_treasury (round_id,account_id,event_key,day,description,amount,balance)
+      VALUES (?,?,?,?,?,?,?)""", roundId, accountId, key, day, description, amount, balance)
+
+  private def treasuryHistory(roundId: Long, accountId: Long): Arr =
+    Arr.from(db.rows("""SELECT day,description,amount,balance FROM round_treasury
+      WHERE round_id = ? AND account_id = ? ORDER BY id DESC LIMIT 20""", roundId, accountId) { row =>
+      Obj("day" -> row.getInt(1), "description" -> row.getString(2),
+        "amount" -> jsonNumber(row.getLong(3)), "balance" -> jsonNumber(row.getLong(4)))
+    })
 
   private def encode(round: Round): Obj = Obj(
     "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase, "dayMs" -> jsonNumber(round.dayMs),
@@ -73,7 +102,16 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       val days = (round.elapsed(at) / round.dayMs).toInt
       if round.phase != "running" || days <= round.completedDays then false
       else
-        val settled = (round.completedDays until days).foldLeft(round)((state, _) => new DayOrders(state, game).resolve())
+        val settled = (round.completedDays until days).foldLeft(round) { (state, _) =>
+          val next = new DayOrders(state, game).resolve()
+          val priorBalances = state.players.iterator.map(p => p.accountId -> p.state.treasury).toMap
+          next.players.foreach { player =>
+            val balance = player.state.treasury
+            recordTreasury(round.id, player.accountId, s"income:${next.completedDays}", next.completedDays,
+              "Daily income", balance - priorBalances(player.accountId), balance)
+          }
+          next
+        }
         if days == settled.durationDays then
           save(ended(settled, at))
           record(settled, "time-limit", "Round clock", at)
@@ -122,6 +160,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
         "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
+        "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
         "standings" -> (if round.phase == "ended" then standings(round) else Arr()), "audit" -> audit
       )
@@ -170,6 +209,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           createLobby()
         case _ => throw RequestError(400, "Choose a round control.")
       if updated != round then
+        if action == "start" then initializeTreasury(updated, "Opening treasury")
         save(updated)
         record(updated, action, account.displayName, at)
     }
@@ -187,14 +227,22 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           if round.phase != "running" then throw RequestError(409, "Orders and purchases require a running round.")
           val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
           val (state, nextOrder) = command("type").str match
-            case "purchase" => (game.purchase(player.state, command("country").str, command("item").str), round.nextOrderId)
+            case "purchase" =>
+              val country = command("country").str
+              val item = command("item").str
+              val purchased = game.purchase(player.state, country, item)
+              val description = s"${game.data.catalog(item).name} · ${game.data.label(country)}"
+              recordTreasury(round.id, account.id, s"purchase:$requestId", round.day, description,
+                purchased.treasury - player.state.treasury, purchased.treasury)
+              (purchased, round.nextOrderId)
             case "cancel" => (game.cancel(player.state, command("order").num.toLong), round.nextOrderId)
-            case action @ ("move" | "attack" | "defend") =>
+            case action @ ("move" | "attack" | "defend" | "support") =>
               val origin = command("from").str
               val destination = if action == "defend" then origin else command("to").str
               val rival = round.ownership.get(destination).exists(_.accountId != account.id)
               if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
               if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
+              if action == "support" && !rival then throw RequestError(409, "Choose a country held by a rival to support an attack.")
               (game.queue(player.state, Order(round.nextOrderId, origin, destination, command("army").str, action)), round.nextOrderId + 1)
           db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
             round.id, account.id, requestId, ujson.write(command))

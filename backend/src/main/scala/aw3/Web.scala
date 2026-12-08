@@ -97,7 +97,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
   private def roundCommand(body: Obj): Obj = text(body,"type") match
     case "purchase" if data.catalog.contains(text(body,"item")) =>
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> text(body,"item"))
-    case action @ ("move" | "attack") if data.groundStats.contains(text(body,"army")) =>
+    case action @ ("move" | "attack" | "support") if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> action, "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
     case "defend" if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> "defend", "from" -> country(field(body,"from")), "army" -> text(body,"army"))

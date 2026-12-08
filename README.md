@@ -23,9 +23,12 @@ Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser f
    ```
 
 3. Finish or skip the briefing, then reserve a country. Click the map or use the search and country picker. Try **Holy See** to find Vatican City or zoom into the selected country. A separate browser profile and test address can join as a second player.
-4. An owner starts the round from **Round controls**. Inspect your country to buy Soldiers, Tanks, or an Industrial Complex. Choose **Move** for a neutral or friendly destination, **Attack** for a linked rival country, or **Defend** to guard your current country. Orders resolve at the day boundary before income is paid.
+4. An owner starts the round from **Round controls**. Inspect your country to buy Soldiers, Tanks, Artillery, or an Industrial Complex. Choose **Move**, **Attack**, **Defend**, or **Support**. Orders resolve at the day boundary before income is paid.
+5. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
 
 Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.
+
+Artillery costs $1B and adds 1 defense while stationed. It moves only between countries you control. A **Support** order adds 1 strength to the next eligible attack you send against the selected rival country that day, up to two board links from the Artillery. Only one support order applies per attack. Artillery stays where it is stationed during support. If no attack uses the order, it expires at the day boundary.
 
 For a local owner playtest, start the server from PowerShell with the following settings. Sign up or sign in as `host@bsd48.org` and verify it through the inbox. The first verified account matching `AW3_OWNER_EMAIL` gains the owner role. The owner can pause and resume the timer, end the round with a recently verified sign-in, and open the next lobby.
 

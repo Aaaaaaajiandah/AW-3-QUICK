@@ -136,7 +136,8 @@ export class GameMap {
   update(selection: CountryId | null, match: Match | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>) {
     this.state = { selection, match, origin, rivals, targets };
     const routeOrigin = origin ?? selection;
-    const connections = routeOrigin ? neighbors(routeOrigin, this.map).filter(link => !targets || targets.has(link.id)) : [];
+    const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];
+    const connections = targets ? [...targets].map(id => adjacent.find(link => link.id === id) ?? { id, kind: 'land' as const }) : adjacent;
     for (const element of this.svg.querySelectorAll<SVGElement>('[data-map-id]')) {
       const id = element.dataset.mapId as CountryId;
       element.classList.toggle('selected', id === selection);

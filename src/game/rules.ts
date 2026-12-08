@@ -6,6 +6,7 @@ export const DAILY_INCOME = 500_000_000;
 export const catalog = {
   soldiers: { name: 'Soldiers', price: 500_000_000, description: 'A ground army that can move to and claim linked countries.' },
   tanks: { name: 'Tanks', price: 1_000_000_000, description: 'An armored ground army that can move to and claim linked countries.' },
+  artillery: { name: 'Artillery', price: 1_000_000_000, description: 'Supports a friendly attack from up to two board links away.' },
   industry: { name: 'Industrial Complex', price: 2_000_000_000, description: 'Adds $500M per day. One complex per owned country.' },
 } as const;
 
@@ -14,10 +15,12 @@ export type ArmyKind = Exclude<ItemId, 'industry'>;
 export const groundStats = {
   soldiers: { attack: 2, defense: 1 },
   tanks: { attack: 3, defense: 2 },
+  artillery: { attack: 0, defense: 1 },
 } satisfies Record<ArmyKind, { attack: number; defense: number }>;
 export const defendBonus = 1;
-export type ArmyOrderAction = 'move' | 'attack' | 'defend';
-export type Territory = { owned: boolean; soldiers: number; tanks: number; industry: boolean };
+export const artillerySupport = { range: 2, strength: 1 };
+export type ArmyOrderAction = 'move' | 'attack' | 'defend' | 'support';
+export type Territory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
 export type Order = { id: number; from: CountryId; to: CountryId; army: ArmyKind; action?: ArmyOrderAction };
 export type GameEvent = { day: number; title: string; detail: string };
 export type Match = {
@@ -58,7 +61,7 @@ export function dailyIncome(match: Match) {
 }
 
 export function availableArmies(match: Match, id: CountryId, army: ArmyKind) {
-  return match.territories[id][army] - match.orders.filter(order => order.from === id && order.army === army).length;
+  return (match.territories[id][army] ?? 0) - match.orders.filter(order => order.from === id && order.army === army).length;
 }
 
 export function purchaseProblem(match: Match, place: CountryId, item: ItemId) {
@@ -74,7 +77,7 @@ export function purchase(match: Match, place: CountryId, item: ItemId): Match {
   if (problem) throw new Error(problem);
   const territory = { ...match.territories[place] };
   if (item === 'industry') territory.industry = true;
-  else territory[item] += 1;
+  else territory[item] = (territory[item] ?? 0) + 1;
 
   return {
     ...match,
@@ -89,6 +92,7 @@ export function queueMove(match: Match, from: CountryId, to: CountryId, army: Ar
     throw new Error('There is no available army in this country.');
   }
   if (!neighbors(from, match.map).some(link => link.id === to)) throw new Error('Choose a linked destination.');
+  if (army === 'artillery' && !match.territories[to].owned) throw new Error('Artillery can only move between countries you control.');
 
   return {
     ...match,
@@ -114,8 +118,8 @@ export function resolveMove(match: Match, { from, to, army }: Order, day: number
   const destination = match.territories[to];
   const territories = blocked ? match.territories : {
     ...match.territories,
-    [from]: { ...origin, [army]: origin[army] - 1 },
-    [to]: { ...destination, owned: true, [army]: destination[army] + 1 },
+    [from]: { ...origin, [army]: (origin[army] ?? 0) - 1 },
+    [to]: { ...destination, owned: true, [army]: (destination[army] ?? 0) + 1 },
   };
   const title = blocked ? `Movement to ${label(to)} blocked` : destination.owned ? `Army arrived in ${label(to)}` : `${label(to)} joined your command`;
   const detail = blocked ? `Your army stayed in ${label(from)}.` : `${catalog[army].name} moved from ${label(from)}.`;

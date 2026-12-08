@@ -7,6 +7,9 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val states = mutable.Map.from(round.players.map(player => player.accountId -> player.state))
   private val owners = mutable.Map.from(round.ownership.iterator.map((country, player) => country -> player.accountId))
   private val orders = round.players.flatMap(player => player.state.orders.map(order => player.accountId -> order)).sortBy(_._2.id)
+  private val support = orders.collect { case (id, order) if order.action == "support" => (id, order) }
+  private val supportByTarget = support.groupMap((id, order) => (id, order.to))(_._2)
+  private val spentSupport = mutable.Set.empty[Long]
   private val kinds = game.data.groundStats.keys.toVector
   private type ArmyKey = (Long, String, String)
   private val guards = mutable.Map.from(orders.collect { case (id, order) if order.action == "defend" =>
@@ -34,14 +37,30 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     available(key) = math.min(available.getOrElse(key, 0), remaining.armies(army) - guarded)
     setTerritory(id, country, remaining)
 
+  private def useSupport(attacker: Long, target: String): Int =
+    val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
+      !spentSupport.contains(order.id) && owners.get(order.from).contains(attacker) &&
+        available.getOrElse((attacker, order.from, order.army), 0) > 0
+    }
+    ready.fold(0) { order =>
+      spentSupport += order.id
+      val key = (attacker, order.from, order.army)
+      available(key) -= 1
+      report(attacker, s"Artillery supported the attack on ${game.data.label(target)}",
+        s"Support from ${game.data.label(order.from)} added ${game.data.artillerySupport.strength} attack strength.")
+      game.data.artillerySupport.strength
+    }
+
   private def combat(attacker: Long, defender: Long, order: Order): Unit =
     val target = game.data.label(order.to)
     val defending = states(defender).territories(order.to)
-    val strike = game.data.groundStats(order.army).attack
+    val bonus = useSupport(attacker, order.to)
+    val strike = game.data.groundStats(order.army).attack + bonus
     val shield = kinds.map { army =>
       defending.armies(army) * game.data.groundStats(army).defense + guards.getOrElse((defender, order.to, army), 0) * game.data.defendBonus
     }.sum
-    val score = s"Attack $strike vs defense $shield."
+    val score = if bonus > 0 then s"Attack $strike vs defense $shield, including $bonus from Artillery."
+      else s"Attack $strike vs defense $shield."
     val armyLabel = game.data.catalog(order.army).name
 
     if strike > shield then
@@ -61,7 +80,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     else
       removeArmy(attacker, order.from, order.army)
       val loss = if strike == shield then
-        val defeated = if defending.tanks > 0 then "tanks" else "soldiers"
+        val defeated = if defending.tanks > 0 then "tanks" else if defending.artillery > 0 then "artillery" else "soldiers"
         removeArmy(defender, order.to, defeated)
         s" One defending ${game.data.catalog(defeated).name} army was also lost."
       else ""
@@ -82,9 +101,15 @@ private[aw3] final class DayOrders(round: Round, game: Game):
           case Some(defender) => combat(id, defender, order)
           case None => report(id, s"Attack on $target canceled", "The destination no longer had a rival controller. Your army stayed at its origin.")
       else
-        states(id) = game.move(states(id), order, next.day, opponent.nonEmpty)
-        if opponent.isEmpty then owners(order.to) = id
+        val blocked = opponent.nonEmpty || (order.army == "artillery" && !owners.get(order.to).contains(id))
+        states(id) = game.move(states(id), order, next.day, blocked)
+        if !blocked then owners(order.to) = id
 
   def resolve(): Round =
-    orders.foreach { (id, order) => if order.action != "defend" then execute(id, order) }
+    orders.foreach { (id, order) => if order.action == "move" || order.action == "attack" then execute(id, order) }
+    support.foreach { (id, order) =>
+      if !spentSupport.contains(order.id) then
+        report(id, s"Artillery support for ${game.data.label(order.to)} skipped",
+          "No eligible attack used this order. Any surviving Artillery stayed where it was stationed.")
+    }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day))))

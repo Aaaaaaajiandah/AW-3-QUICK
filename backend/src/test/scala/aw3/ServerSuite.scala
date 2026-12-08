@@ -139,14 +139,25 @@ final class ServerSuite extends FunSuite:
         val wing = accounts.session(Some(wingSession)).get
         assert(!rounds.tick())
         assertEquals(rounds.lobby(owner)("round")("activeMs").num.toLong, 45_000L)
+        val pausedHistory = rounds.lobby(owner)("round")("treasuryHistory")
+        assertEquals(pausedHistory.arr.map(_("amount").num.toLong).toVector, Vector(-2_000_000_000L, 5_000_000_000L))
+        assertEquals(pausedHistory(0)("description").str, "Industrial Complex · Singapore")
+        assertEquals(pausedHistory(0)("balance").num.toLong, 3_000_000_000L)
+        assertEquals(pausedHistory(1)("description").str, "Opening treasury")
         rounds.manage(owner, 1, "resume", 3, "")
         time += 15_000
         assert(rounds.tick())
         assert(!rounds.tick())
+        rounds.play(owner, 1, "purchase-request", buy)
         val view = rounds.lobby(owner)("round")
         assertEquals(view("day").num.toInt, 2)
         assertEquals(view("owners")("MYS").str, "Owner")
         assertEquals(view("match")("treasury").num.toLong, 4_500_000_000L)
+        val income = view("treasuryHistory")(0)
+        assertEquals(income, Obj("day" -> 1, "description" -> "Daily income", "amount" -> 1_500_000_000, "balance" -> jsonNumber(4_500_000_000L)))
+        assertEquals(view("treasuryHistory").arr.size, 3)
+        assertEquals(rounds.lobby(wing)("round")("treasuryHistory").arr.map(_("amount").num.toLong).toVector,
+          Vector(500_000_000L, 5_000_000_000L))
         assert(rounds.lobby(wing)("round")("match")("events")(1)("title").str.contains("blocked"))
         rounds.manage(owner, 1, "end", 3, "")
         assertEquals(rounds.lobby(wing)("round")("standings")(0)("displayName").str, "Owner")
@@ -158,6 +169,40 @@ final class ServerSuite extends FunSuite:
       Seq(file, Path.of(name + "-wal"), Path.of(name + "-shm")).foreach(Files.deleteIfExists(_))
   }
 
+  test("a round saved before ledger tracking preserves its balance and records each catch-up payout") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data)
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      rounds.reserve(owner, 1, Some("JPN"))
+      rounds.manage(owner, 1, "start", 3, "")
+      rounds.play(owner, 1, "industry-purchase", Obj("type" -> "purchase", "country" -> "JPN", "item" -> "industry"))
+      time += 60_000
+      assert(rounds.tick())
+      db.execute("DROP TABLE round_treasury")
+
+      val upgraded = new Rounds(db, game, now, 60_000)
+      val imported = upgraded.lobby(owner)("round")("treasuryHistory").arr
+      assertEquals(imported.size, 1)
+      assertEquals(imported.head("description").str, "Balance when ledger tracking began")
+      assertEquals(imported.head("balance").num.toLong, 4_000_000_000L)
+      status(409)(upgraded.play(owner, 1, "second-complex", Obj("type" -> "purchase", "country" -> "JPN", "item" -> "industry")))
+      time += 120_000
+      assert(upgraded.tick())
+      assert(!upgraded.tick())
+      val view = new Rounds(db, game, now, 60_000).lobby(owner)("round")
+      assertEquals(view("phase").str, "ended")
+      val history = view("treasuryHistory").arr
+      assertEquals(history.take(2).map(_("day").num.toInt).toVector, Vector(3, 2))
+      assertEquals(history.map(_("amount").num.toLong).toVector, Vector(1_000_000_000L, 1_000_000_000L, 4_000_000_000L))
+      assertEquals(history.head("balance").num.toLong, 6_000_000_000L)
+      assertEquals(history.head("balance"), view("match")("treasury"))
+    }
+  }
+
   test("a persisted regional round and match can omit their map field") {
     Using.resource(new Database(":memory:")) { db =>
       val now = () => 1_000_000L
@@ -167,11 +212,13 @@ final class ServerSuite extends FunSuite:
       rounds.manage(account, 1, "map", 30, "asia-pacific")
       rounds.reserve(account, 1, Some("JPN"))
       rounds.manage(account, 1, "start", 30, "")
-      db.update("UPDATE rounds SET state = json_remove(state, '$.map', '$.players[0].match.map') WHERE id = 1")
+      db.update("""UPDATE rounds SET state = json_remove(state, '$.map', '$.players[0].match.map',
+        '$.players[0].match.territories.JPN.artillery') WHERE id = 1""")
       val round = rounds.lobby(account)("round")
       assertEquals(round("map").str, "asia-pacific")
       assertEquals(round("match")("territories").obj.size, 19)
       assertEquals(round("match")("treasury").num.toLong, 5_000_000_000L)
+      assertEquals(round("match")("territories")("JPN")("artillery").num.toInt, 0)
     }
   }
 
@@ -244,7 +291,10 @@ final class ServerSuite extends FunSuite:
       assert(captured("match")("territories")("MYS")("industry").bool)
       assertEquals(captured("match")("territories")("MYS")("tanks").num.toInt, 1)
       assertEquals(captured("match")("treasury").num.toLong, 6_000_000_000L)
-      val defeated = rounds.lobby(rival)("round")("match")
+      assertEquals(captured("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
+      val defeatedView = rounds.lobby(rival)("round")
+      assertEquals(defeatedView("treasuryHistory")(0)("amount").num.toLong, 0L)
+      val defeated = defeatedView("match")
       assert(!defeated("territories")("MYS")("owned").bool)
       assert(!defeated("territories")("MYS")("industry").bool)
       assertEquals(defeated("treasury").num.toLong, 4_000_000_000L)
@@ -266,4 +316,47 @@ final class ServerSuite extends FunSuite:
     val defeated = resolved.players.find(_.accountId == 2).get.state
     assertEquals(defeated.events(1).title, "Order to Thailand canceled")
     assertEquals(defeated.territories("MYS").soldiers, 0)
+  }
+
+  test("ranged Artillery support can change a battle without moving or stacking on the same attack") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      val remote = accounts.session(Some(verified(accounts, "remote@bsd48.org", "Remote"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("THA"))
+      rounds.reserve(remote, 1, Some("JPN"))
+      rounds.manage(owner, 1, "start", 30, "")
+      val buy = Obj("type" -> "purchase", "country" -> "SGP", "item" -> "artillery")
+      rounds.play(owner, 1, "buy-first-artillery", buy)
+      rounds.play(owner, 1, "buy-second-artillery", buy)
+      def order(action: String, from: String, to: String, army: String) = Obj("type" -> action, "from" -> from, "to" -> to, "army" -> army)
+      status(409)(rounds.play(owner, 1, "unsupported-neutral-move", order("move", "SGP", "MYS", "artillery")))
+      status(409)(rounds.play(owner, 1, "support-too-far", order("support", "SGP", "JPN", "artillery")))
+      status(409)(rounds.play(owner, 1, "wrong-army-for-support", order("support", "SGP", "THA", "soldiers")))
+      rounds.play(owner, 1, "ground-leads-move", order("move", "SGP", "MYS", "soldiers"))
+      time += 60_000
+      assert(rounds.tick())
+      rounds.play(rival, 1, "defend-with-soldiers", order("defend", "THA", "THA", "soldiers"))
+      rounds.play(owner, 1, "ground-attack-first", order("attack", "MYS", "THA", "soldiers"))
+      rounds.play(owner, 1, "support-first", order("support", "SGP", "THA", "artillery"))
+      rounds.play(owner, 1, "support-second", order("support", "SGP", "THA", "artillery"))
+      time += 60_000
+      assert(rounds.tick())
+      val won = rounds.lobby(owner)("round")
+      assertEquals(won("owners")("THA").str, "Owner")
+      val state = won("match")
+      assertEquals(state("territories")("SGP")("artillery").num.toInt, 2)
+      assertEquals(state("territories")("THA")("artillery").num.toInt, 0)
+      assertEquals(state("territories")("THA")("soldiers").num.toInt, 1)
+      assertEquals(state("treasury").num.toLong, 5_500_000_000L)
+      val events = state("events").arr
+      assertEquals(events.count(event => event("title").str == "Artillery supported the attack on Thailand"), 1)
+      assert(events.exists(event => event("title").str == "Artillery support for Thailand skipped"))
+      assert(events.exists(event => event("title").str == "Thailand captured" && event("detail").str.contains("Attack 3 vs defense 2")))
+    }
   }
