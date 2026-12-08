@@ -1,0 +1,136 @@
+import { countryById, hasCountry, mapCountries, neighbors, practiceMap, type CountryId, type MapId } from './board.ts';
+
+export const OPENING_TREASURY = 5_000_000_000;
+export const DAILY_INCOME = 500_000_000;
+
+export const catalog = {
+  soldiers: { name: 'Soldiers', price: 500_000_000, description: 'A ground army that can move to and claim linked countries.' },
+  tanks: { name: 'Tanks', price: 1_000_000_000, description: 'An armored ground army that can move to and claim linked countries.' },
+  industry: { name: 'Industrial Complex', price: 2_000_000_000, description: 'Adds $500M per day. One complex per owned country.' },
+} as const;
+
+export type ItemId = keyof typeof catalog;
+export type ArmyKind = Exclude<ItemId, 'industry'>;
+export type Territory = { owned: boolean; soldiers: number; tanks: number; industry: boolean };
+export type Order = { id: number; from: CountryId; to: CountryId; army: ArmyKind };
+export type GameEvent = { day: number; title: string; detail: string };
+export type Match = {
+  version: 1;
+  map?: MapId;
+  day: number;
+  treasury: number;
+  territories: Record<CountryId, Territory>;
+  orders: Order[];
+  nextOrderId: number;
+  events: GameEvent[];
+};
+
+const label = (id: CountryId) => countryById[id].name;
+
+export function startMatch(home: CountryId, map: MapId = practiceMap): Match {
+  if (!hasCountry(map, home)) throw new Error('Choose an available starting country.');
+  const territories = Object.fromEntries(mapCountries(map).map(({ id }) => [id, {
+    owned: id === home, soldiers: Number(id === home), tanks: 0, industry: false,
+  }])) as Match['territories'];
+
+  return {
+    version: 1,
+    map,
+    day: 1,
+    treasury: OPENING_TREASURY,
+    territories,
+    orders: [],
+    nextOrderId: 1,
+    events: [{ day: 1, title: `Command established in ${label(home)}`, detail: 'Received $5B and one Soldiers army.' }],
+  };
+}
+
+export function dailyIncome(match: Match) {
+  return Object.values(match.territories).reduce((income, territory) => (
+    income + (territory.owned ? DAILY_INCOME * (1 + Number(territory.industry)) : 0)
+  ), 0);
+}
+
+export function availableArmies(match: Match, id: CountryId, army: ArmyKind) {
+  return match.territories[id][army] - match.orders.filter(order => order.from === id && order.army === army).length;
+}
+
+export function purchaseProblem(match: Match, place: CountryId, item: ItemId) {
+  const territory = match.territories[place];
+  if (!territory?.owned) return 'Select a country you control.';
+  if (item === 'industry' && territory.industry) return 'This country already has a complex.';
+  if (match.treasury < catalog[item].price) return 'Insufficient funds.';
+  return '';
+}
+
+export function purchase(match: Match, place: CountryId, item: ItemId): Match {
+  const problem = purchaseProblem(match, place, item);
+  if (problem) throw new Error(problem);
+  const territory = { ...match.territories[place] };
+  if (item === 'industry') territory.industry = true;
+  else territory[item] += 1;
+
+  return {
+    ...match,
+    treasury: match.treasury - catalog[item].price,
+    territories: { ...match.territories, [place]: territory },
+    events: [{ day: match.day, title: `${catalog[item].name} purchased`, detail: `Placed in ${label(place)}.` }, ...match.events],
+  };
+}
+
+export function queueMove(match: Match, from: CountryId, to: CountryId, army: ArmyKind): Match {
+  if (!match.territories[from]?.owned || availableArmies(match, from, army) < 1) {
+    throw new Error('There is no available army in this country.');
+  }
+  if (!neighbors(from, match.map).some(link => link.id === to)) throw new Error('Choose a linked destination.');
+
+  return {
+    ...match,
+    nextOrderId: match.nextOrderId + 1,
+    orders: [...match.orders, { id: match.nextOrderId, from, to, army }],
+    events: [{ day: match.day, title: 'Movement order queued', detail: `${label(from)} to ${label(to)}.` }, ...match.events],
+  };
+}
+
+export function cancelOrder(match: Match, id: number): Match {
+  const order = match.orders.find(candidate => candidate.id === id);
+  if (!order) return match;
+
+  return {
+    ...match,
+    orders: match.orders.filter(candidate => candidate.id !== id),
+    events: [{ day: match.day, title: 'Movement order canceled', detail: `${label(order.from)} to ${label(order.to)}.` }, ...match.events],
+  };
+}
+
+export function resolveMove(match: Match, { from, to, army }: Order, day: number, blocked = false): Match {
+  const origin = match.territories[from];
+  const destination = match.territories[to];
+  const territories = blocked ? match.territories : {
+    ...match.territories,
+    [from]: { ...origin, [army]: origin[army] - 1 },
+    [to]: { ...destination, owned: true, [army]: destination[army] + 1 },
+  };
+  const title = blocked ? `Movement to ${label(to)} blocked` : destination.owned ? `Army arrived in ${label(to)}` : `${label(to)} joined your command`;
+  const detail = blocked ? `Your army stayed in ${label(from)}.` : `${catalog[army].name} moved from ${label(from)}.`;
+  return { ...match, territories, events: [{ day, title, detail }, ...match.events] };
+}
+
+export function payDay(match: Match, day: number): Match {
+  const next = { ...match, day, orders: [] };
+  const income = dailyIncome(next);
+  const payout = { day, title: 'Daily income received', detail: `${money(income)} added to your treasury.` };
+  return { ...next, treasury: match.treasury + income, events: [payout, ...next.events] };
+}
+
+export function advanceDay(match: Match): Match {
+  const day = match.day + 1;
+  const afterOrders = match.orders.reduce((current, order) => resolveMove(current, order, day), match);
+  return payDay(afterOrders, day);
+}
+
+export function money(amount: number) {
+  if (amount >= 1_000_000_000) return `$${amount / 1_000_000_000}B`;
+  if (amount >= 1_000_000) return `$${amount / 1_000_000}M`;
+  return `$${amount.toLocaleString('en-US')}`;
+}

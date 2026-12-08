@@ -1,0 +1,46 @@
+/* Hallmark v2.0.0 · theme: Kiln (dealt 1/3) · genre: atmospheric · shape: app screen · signature: interactive Asia Pacific atlas */
+/* Critique: the atlas carries the screen, so its controls and territory panel use quieter layers. */
+:root {
+  color-scheme: dark;
+  --color-bg: #0c1118;
+  --color-panel: #121a24;
+  --color-surface: #17212d;
+  --color-hover: #202d3b;
+  --color-line: #2b3949;
+  --color-field-edge: #68788a;
+  --color-line-soft: #23303f;
+  --color-ink: #f1eee5;
+  --color-muted: #a7b4c4;
+  --color-quiet: #8c9bad;
+  --color-accent: #f5ba65;
+  --color-accent-hover: #ffd08a;
+  --color-accent-ink: #19130b;
+  --color-disabled-bg: #19212a;
+  --color-disabled-ink: #8290a0;
+  --color-clear: transparent;
+  --color-focus: #ffce85;
+  --color-owned: #88d1c3;
+  --color-owned-bg: #1c3939;
+  --color-ocean: #101d29;
+  --color-grid: #203342;
+  --color-inactive-land: #1c2935;
+  --color-inactive-border: #334555;
+  --color-land: #283b4b;
+  --color-land-hover: #385569;
+  --color-land-route: #354d5b;
+  --color-border: #587180;
+  --color-land-selected: #68523b;
+  --color-land-owned: #285458;
+  --color-land-rival: #533d50;
+  --color-rival: #c898b7;
+  --color-map-label: #d0dbe3;
+  --color-ocean-label: #7890a2;
+  --color-node: #acbbc8;
+  --color-route: #8da7b4;
+  --font-ui: 'Geist', 'Segoe UI', system-ui, sans-serif;
+  --font-title: 'Boska', 'Palatino Linotype', Georgia, serif;
+  --radius: 10px;
+  --radius-control: 6px;
+  --width: 1536px;
+  --gap: 16px;
+}

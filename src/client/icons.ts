@@ -1,0 +1,20 @@
+const paths = {
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
+  previous: '<path d="m14 5-7 7 7 7"/>',
+  next: '<path d="m10 5 7 7-7 7"/>',
+  search: '<circle cx="10.7" cy="10.7" r="5.7"/><path d="m15 15 4.5 4.5"/>',
+  treasury: '<rect x="4" y="6" width="16" height="13" rx="2"/><path d="M4 9h16m-5 5h2M6 6l10-2"/>',
+  income: '<path d="M4 18h16M7 15v-4m5 4V8m5 7V4"/>',
+  orders: '<rect x="6" y="5" width="12" height="15" rx="2"/><path d="M9 5V3h6v2m-6 6h6m-6 4h6"/>',
+  reset: '<path d="M4 11a8 8 0 1 1 2 6m-2-11v5h5"/>',
+  flag: '<path d="M6 21V4m0 1c4-4 8 4 13 0v10c-5 4-9-4-13 0"/>',
+  soldiers: '<circle cx="12" cy="8" r="3"/><path d="M6 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M8 8h8"/>',
+  tanks: '<path d="M5 12h14l2 3v3H3v-3l2-3zm3 0V8h7v4m0-3h6M7 15h.1m4.9 0h.1m4.9 0h.1"/>',
+  industry: '<path d="M4 20V9l6 4V9l6 4V5h4v15zM8 17h1m4 0h1m3 0h1"/>',
+  globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
+} as const;
+
+export function icon(name: keyof typeof paths) {
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;
+}

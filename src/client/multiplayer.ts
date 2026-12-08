@@ -1,0 +1,413 @@
+import { countryById, mapNames, type CountryId, type MapId } from '../game/board.ts';
+import type { AccountSession, LobbySnapshot, RoundAction, RoundPhase } from '../game/lobby.ts';
+import { escapeHtml } from './dom.ts';
+import { money } from '../game/rules.ts';
+import { mountLobbyPicker } from './lobby-picker.ts';
+import { mountRoundBoard } from './round-board.ts';
+
+type AccountResponse = { account: AccountSession | null };
+type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
+
+async function api<T>(route: string, body?: Record<string, string | null>, retry = false): Promise<T> {
+  const request = () => fetch(`/api/${route}`, body === undefined ? {} : {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+  });
+  const response = await request().catch(error => {
+    if (!retry) throw error;
+    return request();
+  });
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'The server could not complete the request.');
+  return data as T;
+}
+
+const title = (heading: string, subtitle: string) => `
+  <div class="screen-header"><div><h1 tabindex="-1">${heading}</h1><p>${subtitle}</p></div></div>`;
+
+const emailField = (label: string) => `<label>${label}<input type="email" name="email" placeholder="you@bsd48.org" autocomplete="email" required maxlength="80"></label>`;
+
+const phaseNames: Record<RoundPhase, string> = { lobby: 'Lobby', running: 'Running', paused: 'Paused', ended: 'Ended' };
+const actionNames: Record<RoundAction | 'time-limit', string> = {
+  map: 'Changed map', start: 'Started round', pause: 'Paused round', resume: 'Resumed round', end: 'Ended round', new: 'Opened lobby', 'time-limit': 'Reached time limit',
+};
+
+function timeLabel(milliseconds: number) {
+  const total = Math.ceil(milliseconds / 1000);
+  const days = Math.floor(total / 86400);
+  const hours = Math.floor(total / 3600) % 24;
+  const minutes = Math.floor(total / 60) % 60;
+  const seconds = total % 60;
+  if (days) return `${days}d ${hours}h`;
+  if (hours) return `${hours}h ${minutes}m`;
+  if (minutes) return `${minutes}m ${seconds}s`;
+  return `${seconds}s`;
+}
+
+export function mountMultiplayer(root: HTMLElement, verification: string | null) {
+  let visible = false;
+  let initialized = false;
+  let ready = false;
+  let busy = false;
+  let signup = true;
+  let settings = false;
+  let account: AccountSession | null = null;
+  let waiting: RequestForm | null = null;
+  let lobby: LobbySnapshot | null = null;
+  let connection: EventSource | null = null;
+  let status = '';
+  let connectionStatus = 'Connecting';
+  let board: ReturnType<typeof mountRoundBoard> | null = null;
+  let boardMap: MapId | null = null;
+  let picker: ReturnType<typeof mountLobbyPicker> | null = null;
+  let pickerKey = '';
+  let tickTimer: ReturnType<typeof setInterval> | null = null;
+  let receivedAt = 0;
+  let adminKey = '';
+
+  function alert(text: string) {
+    status = text;
+    const output = root.querySelector<HTMLElement>('[role="status"]');
+    if (output) output.textContent = text;
+  }
+
+  function authView() {
+    const fields = signup ? `<div class="account-name-fields">
+      <label>Real name<input name="realName" autocomplete="name" required maxlength="160"></label>
+      <label>Display name<input name="displayName" autocomplete="nickname" required maxlength="160"></label>
+    </div><p class="account-detail">Other players see your display name in the lobby.</p>` : '';
+    return `${title('Multiplayer', 'Use a verified school account to enter the shared lobby.')}
+      <div class="account-card"><h2>${signup ? 'Create your account' : 'Sign in'}</h2>
+      <form class="account-form" data-form="${signup ? 'signup' : 'signin'}">${fields}${emailField('School email')}
+        <button class="button primary" type="submit">${signup ? 'Send verification link' : 'Send sign-in link'}</button>
+      </form><button class="button secondary" type="button" data-account="toggle-auth">${signup ? 'I already have an account' : 'Create an account'}</button></div>`;
+  }
+
+  function waitingView(request: RequestForm) {
+    const email = escapeHtml(request.fields.email.trim());
+    return `${title('Check the local inbox', `Open the link for ${email} in this browser.`)}
+      <div class="account-card"><h2>Development email</h2>
+        <p class="account-detail">From the AW3 project folder, run this command with the email you entered. Links expire after 30 minutes.</p>
+        <code class="inbox-command">npm run inbox -- pilot@bsd48.org</code>
+        <div class="account-actions"><button class="button primary" type="button" data-account="resend">Send another link</button>
+        <button class="button secondary" type="button" data-account="back">Back</button></div>
+      </div>`;
+  }
+
+  function introView() {
+    return `${title('Your first round', `Welcome, ${escapeHtml(account!.displayName)}.`)}
+      <div class="account-card intro-card"><h2>Command briefing</h2>
+        <ol><li>Reserve a starting country in the lobby.</li><li>Earn income from the territory you hold.</li><li>Deploy armies and move along the board’s routes.</li></ol>
+        <div class="account-actions"><button class="button primary" type="button" data-account="complete">Enter lobby</button>
+        <button class="button secondary" type="button" data-account="skip">Skip briefing</button></div></div>`;
+  }
+
+  function settingsView() {
+    return `${title('Account', escapeHtml(account!.displayName))}
+      <div class="account-card"><h2>Change school email</h2>
+        <p class="account-detail">Current address: ${escapeHtml(account!.email)}. The new address takes effect after verification.</p>
+        <form class="account-form" data-form="email">${emailField('New school email')}
+          <button class="button primary" type="submit">Send verification link</button></form>
+        <div class="account-actions"><button class="button secondary" type="button" data-account="back">Back</button>
+        <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>`;
+  }
+
+  function lobbyView() {
+    return `${title('Multiplayer lobby', 'Choose a starting country and play a shared round.')}
+      <div class="round-toolbar" id="round-toolbar" hidden><div><strong id="round-phase"></strong><span id="round-clock"></span></div>
+        <div class="account-actions"><button class="button secondary" type="button" data-account="settings">Account settings</button>
+        <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>
+      <div id="round-admin"></div>
+      <div id="lobby-open"><p class="account-detail">Loading available countries…</p></div>
+      <div id="round-standings" hidden></div><div id="round-board" hidden></div>`;
+  }
+
+  function updateClock() {
+    const target = root.querySelector('#round-clock');
+    const round = lobby?.round;
+    if (!target || !round) return;
+    if (round.phase === 'lobby') target.textContent = `${lobby!.reservations.length} reserved · ${connectionStatus}`;
+    else if (round.phase === 'ended') target.textContent = `Day ${round.day} · Final standings`;
+    else {
+      const active = round.activeMs + (round.phase === 'running' && connectionStatus === 'Live' ? performance.now() - receivedAt : 0);
+      const remaining = Math.max(0, round.day * round.dayMs - active);
+      target.textContent = `Day ${round.day} of ${round.durationDays} · ${timeLabel(remaining)} to next payout${round.phase === 'paused' ? ' when resumed' : ''}`;
+    }
+  }
+
+  function updateRound() {
+    if (!lobby) return;
+    const round = lobby.round;
+    const toolbar = root.querySelector<HTMLElement>('#round-toolbar');
+    if (!toolbar) return;
+    toolbar.hidden = false;
+    const heading = root.querySelector('h1')!;
+    heading.textContent = `${mapNames[round.map]} ${round.phase === 'lobby' ? 'lobby' : 'round'}`;
+    root.querySelector('.screen-header p')!.textContent = round.phase === 'lobby' ? 'Choose a starting country and reserve a seat.'
+      : round.phase === 'ended' ? 'Review the final standings and board.'
+        : round.match ? 'Inspect your territory, buy assets, and queue moves.' : 'Follow the shared round as an observer.';
+    root.querySelector('#round-phase')!.textContent = `Round ${round.id} · ${phaseNames[round.phase]}`;
+    updateClock();
+
+    const admin = root.querySelector<HTMLElement>('#round-admin')!;
+    if (account?.role !== 'player') {
+      const key = `${round.id}:${round.map}:${round.phase}:${lobby.reservations.length}:${round.audit.length}`;
+      if (key !== adminKey) {
+        adminKey = key;
+        const button = (action: string, label: string) => `<button class="button secondary" type="button" data-round-admin="${action}">${label}</button>`;
+        const controls = round.phase === 'lobby' ? `<form class="round-start" data-form="round-map">
+          <label>Map<select name="map">${Object.entries(mapNames).map(([id, label]) => `<option value="${id}" ${id === round.map ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+          <button class="button secondary" type="submit">Set map</button></form><form class="round-start" data-form="round-start">
+          <label>Active game days<input type="number" name="durationDays" min="1" max="365" value="${round.durationDays}" required></label>
+          <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>`
+          : round.phase === 'ended' ? button('new', 'Open next lobby')
+            : `${button(round.phase === 'paused' ? 'resume' : 'pause', round.phase === 'paused' ? 'Resume round' : 'Pause round')}${button('end', 'End round')}${button('refresh', 'Get fresh sign-in link')}`;
+        admin.innerHTML = `<section class="round-admin-card"><h2>Round controls</h2><div class="account-actions">${controls}</div>
+          ${round.audit.length ? `<details><summary>Admin activity</summary><ul>${round.audit.map(entry => `<li>${escapeHtml(entry.actor)} · ${actionNames[entry.action]} · ${new Date(entry.at).toLocaleString()}</li>`).join('')}</ul></details>` : ''}</section>`;
+      }
+    }
+
+    const open = root.querySelector<HTMLElement>('#lobby-open')!;
+    const game = root.querySelector<HTMLElement>('#round-board')!;
+    const results = root.querySelector<HTMLElement>('#round-standings')!;
+    open.hidden = round.phase !== 'lobby';
+    game.hidden = round.phase === 'lobby';
+    results.hidden = round.phase !== 'ended';
+    if (round.phase === 'ended') {
+      results.innerHTML = `<section class="round-admin-card"><h2>Final standings</h2><ol class="round-scores">
+        ${round.standings.map(entry => `<li><span>${entry.rank}. ${escapeHtml(entry.displayName)}</span><span>${entry.countries} ${entry.countries === 1 ? 'country' : 'countries'} · ${money(entry.treasury)}</span></li>`).join('')}</ol></section>`;
+    }
+    if (round.phase === 'lobby') {
+      const key = `${round.id}:${round.map}`;
+      if (pickerKey !== key) {
+        picker = mountLobbyPicker(open, round.map);
+        pickerKey = key;
+      }
+      picker?.update(lobby);
+    } else {
+      if (!board || boardMap !== round.map) {
+        board = mountRoundBoard(game, round.map);
+        boardMap = round.map;
+      }
+      board.update(round, lobby.yourCountry);
+    }
+  }
+
+  function render(focus = false) {
+    let markup: string;
+    if (!ready) markup = `${title('Multiplayer', 'Checking your session…')}`;
+    else if (waiting) markup = waitingView(waiting);
+    else if (!account) markup = authView();
+    else if (settings) markup = settingsView();
+    else if (account.intro === 'pending') markup = introView();
+    else markup = lobbyView();
+    board = null;
+    boardMap = null;
+    picker = null;
+    pickerKey = '';
+    adminKey = '';
+    root.innerHTML = `${markup}<p class="account-feedback" role="status"></p>`;
+    alert(status);
+    updateRound();
+    if (focus && visible) root.querySelector('h1')?.focus({ preventScroll: true });
+  }
+
+  function disconnect() {
+    connection?.close();
+    connection = null;
+    connectionStatus = 'Connecting';
+  }
+
+  function receive(next: LobbySnapshot) {
+    if (lobby && (lobby.round.id > next.round.id || (lobby.round.id === next.round.id && lobby.round.revision > next.round.revision))) return;
+    if (lobby && (lobby.round.id !== next.round.id || lobby.round.phase !== next.round.phase)) alert('');
+    lobby = next;
+    receivedAt = performance.now();
+    updateRound();
+  }
+
+  function connect() {
+    if (connection || !visible || !account || account.intro === 'pending' || settings || waiting) return;
+    const stream = new EventSource('/api/lobby/stream');
+    connection = stream;
+    stream.addEventListener('lobby', event => {
+      if (connection !== stream) return;
+      connectionStatus = 'Live';
+      receive(JSON.parse(event.data) as LobbySnapshot);
+    });
+    stream.onerror = () => {
+      if (connection !== stream) return;
+      connectionStatus = 'Reconnecting';
+      updateRound();
+      void api<AccountResponse>('session').then(result => {
+        if (connection !== stream) return;
+        if (!result.account) {
+          disconnect();
+          lobby = null;
+          account = null;
+          alert('Your session ended. Request a new sign-in link.');
+          render();
+        }
+      }).catch(() => {});
+    };
+  }
+
+  async function loadAccount() {
+    try {
+      const result = verification === null
+        ? await api<AccountResponse>('session')
+        : await api<AccountResponse>('verify', { token: verification });
+      account = result.account;
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Unable to load your account.');
+      if (verification !== null) {
+        signup = false;
+        account = await api<AccountResponse>('session').then(result => result.account).catch(() => null);
+      }
+    }
+    ready = true;
+    render(visible);
+    connect();
+  }
+
+  async function run(control: HTMLButtonElement | null, action: () => Promise<void>) {
+    if (busy) return;
+    busy = true;
+    if (control) control.disabled = true;
+    alert('');
+    try {
+      await action();
+    } catch (error) {
+      alert(error instanceof Error ? error.message : 'Something went wrong. Try again.');
+    } finally {
+      busy = false;
+      if (control) control.disabled = false;
+    }
+  }
+
+  async function sendLink(request: RequestForm, resend = false) {
+    await api(request.route, request.fields);
+    if (resend) {
+      alert('A fresh link was added to the local inbox if the address is eligible.');
+      return;
+    }
+    waiting = request;
+    render(true);
+  }
+
+  async function reserve(country: string | null) {
+    if (!lobby) return;
+    receive(await api<LobbySnapshot>('lobby/reservation', { country, roundId: String(lobby.round.id) }));
+    alert(country ? `Reserved ${countryById[country as CountryId].name}.` : 'Seat released.');
+  }
+
+  async function manage(action: RoundAction, details: Record<string, string> = {}) {
+    if (!lobby) return;
+    receive(await api<LobbySnapshot>('round/admin', {
+      ...details, roundId: String(lobby.round.id), action, confirm: action === 'end' ? 'end' : null,
+    }));
+    alert(actionNames[action] + '.');
+  }
+
+  async function command(fields: Record<string, string>) {
+    if (!lobby) return;
+    receive(await api<LobbySnapshot>('round/command', {
+      ...fields, roundId: String(lobby.round.id), requestId: crypto.randomUUID(),
+    }, true));
+    alert(fields.type === 'purchase' ? 'Purchase complete.' : fields.type === 'cancel' ? 'Order canceled.' : 'Movement queued for the next day.');
+  }
+
+  root.addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target as HTMLFormElement;
+    const route = form.dataset.form;
+    const fields = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
+    const button = event.submitter as HTMLButtonElement | null;
+    if (route === 'reservation') void run(button, () => reserve(fields.country));
+    else if (route === 'round-start') void run(button, () => manage('start', fields));
+    else if (route === 'round-map') void run(button, () => manage('map', fields));
+    else if (route === 'round-command') void run(button, () => command(fields));
+    else if (route === 'signup' || route === 'signin' || route === 'email') void run(button, () => sendLink({ route, fields }));
+  });
+
+  root.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-account], [data-round-admin], [data-round-cancel]');
+    if (!button || busy) return;
+    if (button.dataset.roundCancel) {
+      void run(button, () => command({ type: 'cancel', order: button.dataset.roundCancel! }));
+      return;
+    }
+    const action = button.dataset.roundAdmin as RoundAction | 'refresh' | undefined;
+    if (action) {
+      if (action === 'refresh' && account) void run(button, () => sendLink({ route: 'signin', fields: { email: account!.email } }));
+      else if (action !== 'refresh' && (action !== 'end' || window.confirm('End the round and finalize standings?'))) void run(button, () => manage(action));
+      return;
+    }
+    switch (button.dataset.account) {
+      case 'toggle-auth':
+        signup = !signup;
+        alert('');
+        render(true);
+        break;
+      case 'back':
+        if (waiting) waiting = null;
+        else settings = false;
+        alert('');
+        render(true);
+        connect();
+        break;
+      case 'settings':
+        settings = true;
+        disconnect();
+        alert('');
+        render(true);
+        break;
+      case 'resend':
+        if (waiting) void run(button, () => sendLink(waiting!, true));
+        break;
+      case 'complete':
+      case 'skip':
+        void run(button, async () => {
+          const result = await api<AccountResponse>('intro', { status: button.dataset.account === 'skip' ? 'skipped' : 'completed' });
+          account = result.account;
+          render(true);
+          connect();
+        });
+        break;
+      case 'logout':
+        void run(button, async () => {
+          await api('logout', {});
+          disconnect();
+          account = null;
+          lobby = null;
+          settings = false;
+          signup = false;
+          render(true);
+        });
+        break;
+      case 'release':
+        void run(button, () => reserve(null));
+        break;
+    }
+  });
+
+  return {
+    setVisible(next: boolean) {
+      if (visible === next) return;
+      visible = next;
+      if (!visible) {
+        disconnect();
+        if (tickTimer) clearInterval(tickTimer);
+        tickTimer = null;
+      } else if (!initialized) {
+        initialized = true;
+        tickTimer = setInterval(updateClock, 1_000);
+        render();
+        void loadAccount();
+      } else {
+        tickTimer = setInterval(updateClock, 1_000);
+        updateRound();
+        connect();
+      }
+    },
+  };
+}

@@ -25,41 +25,49 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** A reviewer can follow the screen flow and identify every rule that needs a playtest decision.
 
+**Prototype available.** The [local playtest](../README.md) covers country selection on a regional 2D map, including the Singapore marker, as well as movement links, a starter shop, and daily income. It supports two zoom levels and uses manual day advancement.
+
 ## Stage 1 — Set up TypeScript and accounts
 
-- [ ] Set up the browser client, shared game types and server code. Make type checking, tests, and production build scripts runnable from a clean checkout.
-- [ ] Define persisted accounts, verification, sessions and roles. Configure a development mail inbox and keep deployment mail secrets on the server.
-- [ ] Implement sign-up with required real name, exact `bsd48.org` email domain validation, and a separate public display name.
-- [ ] Add expiring single-use verification links, behavioral limits on sign-ups and resends, logout and re-verification after an address change.
+- [x] Set up the browser client, shared game types and server code. Make type checking, tests, and production build scripts runnable from a clean checkout.
+- [x] Define persisted accounts, verification, sessions and roles. Configure a development mail inbox and keep deployment mail secrets on the server.
+- [x] Implement sign-up with required real name, exact `bsd48.org` email domain validation, and a separate public display name.
+- [x] Add expiring single-use verification links, behavioral limits on sign-ups and resends, logout and re-verification after an address change.
 - [ ] Protect the lobby, game endpoints and live connection with the same verified-account rule. Keep names and emails out of gameplay responses and game telemetry.
-- [ ] Test allowed domain case variants, malformed addresses, other domains, subdomains and suffix lookalikes. Cover rejected and replayed verification links.
-- [ ] Add the saved intro completion or skip state and connect it to a placeholder scene for the first verified session.
+- [x] Test allowed domain case variants, malformed addresses, other domains, subdomains and suffix lookalikes. Cover rejected and replayed verification links.
+- [x] Add the saved intro completion or skip state and connect it to a placeholder scene for the first verified session.
 
 **Exit check.** A new player can register and verify with an eligible test mailbox. An unverified or ineligible account cannot join, submit a command or subscribe to game events.
 
+**Local account and lobby playtest.** Tests cover verification using the development inbox, access to the lobby, shared commands and live stream, email changes, and two simultaneous attempts to reserve one country. Deployment mail delivery is still pending.
+
 ## Stage 2 — Build the world and map picker
 
-- [ ] Pin and import the Natural Earth release. Document the geometry mapping and label overrides for the [195 baseline entries and five extras](GAME_DESIGN.md#world-map-and-roster).
-- [ ] Produce zoom-level geometry, a world outline, coastline and borders, selection markers, and inset controls for microstates, enclaves and small islands.
+- [x] Pin and import the Natural Earth release. Document the geometry mapping and label overrides for the [195 baseline entries and five extras](GAME_DESIGN.md#world-map-and-roster).
+- [x] Produce zoom-level geometry, a world outline, coastline and borders, and selection markers for microstates, enclaves and small islands.
 - [ ] Define stable IDs and authored land, sea, airfield, port and island links. Separate visual-only regions from territories that can be owned.
-- [ ] Build **World** as the full launch map and provide map configuration for later regional scenarios. Implement preview, search, accessible country list, map selection and country confirmation.
-- [ ] Prevent two players from claiming the same starting country, including simultaneous claims.
+- [x] Build **World** as the full launch map and provide map configuration for later regional scenarios. Implement preview, search, accessible country list, map selection and country confirmation.
+- [x] Prevent two players from claiming the same starting country, including simultaneous claims.
 - [ ] Validate all 200 playable entries against the approved roster. Require a valid selection, spawn, movement link, asset reference, and a full ownership and income cycle for each.
 - [ ] Check tiny territories, landlocked countries, remote islands, enclaves, overlapping markers, cross-map wrap and continent-spanning viewport changes.
 
 **Exit check.** Every World entry is visible and playable, and the same country can be selected from the map and the search list.
 
+**World board playtest.** The same round engine now runs World and Asia Pacific. Tests cover every roster entry, both geometry levels, one movement and income cycle per entry, and map changes with existing reservations. The browser playthrough covers Vatican City by alias and keyboard marker, Cook Islands on a narrow screen, and a live World move into Italy. Dedicated ports, sea zones, and airfields remain open.
+
 ## Stage 3 — Add admin and round controls
 
 - [ ] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
 - [ ] Enforce admin and owner permissions on the server, require fresh authentication on sensitive controls and add an auditable record of changes.
-- [ ] Build Lobby, Running, Paused and Ended states. Add Start, Stop / Pause, Resume and End Round actions with clear labels and current status feedback.
+- [x] Build Lobby, Running, Paused and Ended states. Add Start, Stop / Pause, Resume and End Round actions with clear labels and current status feedback.
 - [ ] Surface open country reservations, active time, player count, game version and final standings.
 - [ ] Lock starting seats when a round starts. Select the map and match duration during setup. Allow a new lobby after the prior round ends.
-- [ ] Persist and restore state after refresh or a server restart. Make concurrent admin actions resolve in server order and reject invalid transitions.
+- [x] Persist and restore state after refresh or a server restart. Make concurrent admin actions resolve in server order and reject invalid transitions.
 - [ ] Verify that pausing freezes day payout timers, movement, cooldowns, charge windows and pending impacts. Resume with the same remaining times.
 
 **Exit check.** An owner can add an admin by verified school email. That admin can start, stop, resume and end the match. A player account and a revoked admin cannot use those controls.
+
+**Local round playtest.** A verified configured owner can manage a World or Asia Pacific round and inspect its audit log. Tests cover locked reservations, a clock that retains paused time through a restart, manual and scheduled endings, fresh sign-in for manual ending, and a clean next lobby. Admin invitations and revocation remain open.
 
 ## Stage 4 — Build the economy and regular gameplay
 
@@ -72,6 +80,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [ ] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
 
 **Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
+
+**Starter gameplay available.** A running Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, canceled orders, and daily income resolve on the server. The first queued claim at a day boundary wins and later attempts stay in their original country. The full shop, combat, fog of war, and production ledger remain open.
 
 ## Stage 5 — Add rich items and late-game rules
 
