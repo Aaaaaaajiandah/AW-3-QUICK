@@ -48,13 +48,27 @@ New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in 
 
 Open **Manage admins** from **Round controls** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
 
-The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. All 11 normal shop items are available in shared rounds. Deployment email is a future milestone.
+The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. All 11 normal shop items are available in shared rounds.
 
 ## Hosting
 
 Deploy the Scala server on a host that supports a JVM runtime or Docker. One service can serve the compiled TypeScript client, API, and live lobby at the same HTTPS origin. Keeping SQLite for a pilot requires persistent storage, with `AW3_DATABASE` pointing to a file on that volume. The release design calls for managed PostgreSQL.
 
-The current server is configured for localhost and uses a development inbox. Before an online pilot, add the hosting port and HTTPS origin, secure cookies, a real verification email sender, and a database backup and restore check.
+### Verification email
+
+Verify a sending domain in Resend and turn off click tracking so the sign-in link goes directly to AW3. The sender can use your own domain. Recipients must have a `bsd48.org` address. [Resend verified domains](https://resend.com/docs/dashboard/domains/introduction)
+
+Set all three values in the Scala server's environment.
+
+| Variable | Value |
+| --- | --- |
+| `AW3_PUBLIC_ORIGIN` | Public HTTPS origin such as `https://game.example.com`, without an app path |
+| `AW3_RESEND_API_KEY` | Resend sending key stored as a hosting secret |
+| `AW3_MAIL_FROM` | A verified sender such as `AW3 <verify@example.com>` |
+
+Serve the public origin through the host's HTTPS proxy. Set `AW3_BIND_HOST=0.0.0.0` when the proxy reaches the Scala service over a container network. The server uses `AW3_PORT` or the host's `PORT`. Hosted mode uses secure cookies and sends signup, sign-in, and email-change links by email. Open a link in the browser that requested it. Links expire after 30 minutes and work once.
+
+For a localhost playtest, leave the three hosted values unset and use the development inbox. Verify delivery to a real school mailbox and test database backup and restore on staging before the pilot.
 
 ## Checks
 

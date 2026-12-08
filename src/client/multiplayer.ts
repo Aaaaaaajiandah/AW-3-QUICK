@@ -7,6 +7,8 @@ import { mountRoundBoard } from './round-board.ts';
 
 type AccountResponse = { account: AccountSession | null };
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
+type LinkResponse = { delivery: 'email' | 'development' };
+type PendingLink = RequestForm & LinkResponse;
 
 async function api<T>(route: string, body?: Record<string, string | null>, retry = false): Promise<T> {
   const request = () => fetch(`/api/${route}`, body === undefined ? {} : {
@@ -56,7 +58,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   let settings = false;
   let adminAccess: AdminAccess | null = null;
   let account: AccountSession | null = null;
-  let waiting: RequestForm | null = null;
+  let waiting: PendingLink | null = null;
   let lobby: LobbySnapshot | null = null;
   let connection: EventSource | null = null;
   let status = '';
@@ -87,12 +89,15 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       </form><button class="button secondary" type="button" data-account="toggle-auth">${signup ? 'I already have an account' : 'Create an account'}</button></div>`;
   }
 
-  function waitingView(request: RequestForm) {
+  function waitingView(request: PendingLink) {
     const email = escapeHtml(request.fields.email.trim());
-    return `${title('Check the local inbox', `Open the link for ${email} in this browser.`)}
-      <div class="account-card"><h2>Development email</h2>
-        <p class="account-detail">From the AW3 project folder, run this command with the email you entered. Links expire after 30 minutes.</p>
-        <code class="inbox-command">npm run inbox -- pilot@bsd48.org</code>
+    const hosted = request.delivery === 'email';
+    return `${title(hosted ? 'Check your school email' : 'Check the local inbox', `Open the link for ${email} in this browser.`)}
+      <div class="account-card">${hosted
+        ? '<p class="account-detail">If the address is eligible, the message will arrive in your school inbox. Check your spam folder if needed. Links expire after 30 minutes.</p>'
+        : `<h2>Development email</h2>
+          <p class="account-detail">From the AW3 project folder, run this command with the email you entered. Links expire after 30 minutes.</p>
+          <code class="inbox-command">npm run inbox -- pilot@bsd48.org</code>`}
         <div class="account-actions"><button class="button primary" type="button" data-account="resend">Send another link</button>
         <button class="button secondary" type="button" data-account="back">Back</button></div>
       </div>`;
@@ -332,12 +337,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   }
 
   async function sendLink(request: RequestForm, resend = false) {
-    await api(request.route, request.fields);
+    const { delivery } = await api<LinkResponse>(request.route, request.fields);
     if (resend) {
-      alert('A fresh link was added to the local inbox if the address is eligible.');
+      alert(delivery === 'email' ? 'Check your school inbox for a fresh link if the address is eligible.'
+        : 'A fresh link was added to the local inbox if the address is eligible.');
       return;
     }
-    waiting = request;
+    waiting = { ...request, delivery };
     render(true);
   }
 

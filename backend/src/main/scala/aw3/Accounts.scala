@@ -36,7 +36,7 @@ object Accounts:
 
   def hash(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8)))
 
-final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String]):
+final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], mail: Option[VerificationDispatch] = None):
   import Accounts.*
   private val owner = ownerEmail.filter(_.nonEmpty).map(email)
   private val LinkLifetime = 30 * 60_000L
@@ -66,6 +66,7 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String]):
       db.execute("ALTER TABLE sessions ADD COLUMN authenticated_at INTEGER NOT NULL DEFAULT 0")
   }
   val admins = new Admins(db, now)
+  def delivery: String = if mail.isDefined then "email" else "development"
 
   private def accountByEmail(address: String): Option[Long] =
     db.one("SELECT id FROM accounts WHERE email = ?", address)(_.getLong(1))
@@ -95,12 +96,12 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String]):
 
   def issue(address: String, request: String, browser: String, origin: String, ip: String,
       account: Option[Account], signup: Option[Obj]): Unit =
-    val allowed = db.transaction {
+    val (allowed, message) = db.transaction {
       val at = now()
       db.update("DELETE FROM mail_limits WHERE expires <= ?", at)
       db.update("DELETE FROM auth_links WHERE expires <= ?", at)
       db.update("DELETE FROM sessions WHERE expires <= ?", at)
-      if !charge(s"ip:$ip", 40, at) || !charge(s"mail:${hash(address)}", 5, at) then false
+      if !charge(s"ip:$ip", 40, at) || !charge(s"mail:${hash(address)}", 5, at) then (false, None)
       else
         val existing = accountByEmail(address)
         val link = request match
@@ -109,18 +110,28 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String]):
           case "email" =>
             if account.exists(_.email == address) then throw RequestError(400, "Enter a different school email.")
             if existing.isEmpty then Some("change") else None
-        link.foreach { kind =>
+        val outgoing = link.map { kind =>
           val target = if kind == "change" then account.map(_.id) else existing
           val raw = token()
           val digest = hash(raw)
           val names = if kind == "signup" then signup.map(ujson.write(_)).orNull else null
           db.update("INSERT INTO auth_links (hash,email,kind,account_id,signup,browser_hash,expires) VALUES (?,?,?,?,?,?,?)",
             digest, address, kind, target.map(Long.box).orNull, names, hash(browser), at + LinkLifetime)
-          db.update("INSERT INTO development_mail (link_hash,url,sent_at) VALUES (?,?,?)", digest, s"$origin/?mail=verify#verify=$raw", at)
+          val message = VerificationMail(address, s"$origin/?mail=verify#verify=$raw", kind, digest)
+          if mail.isEmpty then
+            db.update("INSERT INTO development_mail (link_hash,url,sent_at) VALUES (?,?,?)", digest, message.url, at)
+          message
         }
-        true
+        (true, outgoing)
     }
     if !allowed then throw RequestError(429, "Too many email link requests. Try again in 15 minutes.")
+    mail.foreach { sender =>
+      try sender.submit(message)
+      catch
+        case error: RequestError =>
+          message.foreach(link => db.update("DELETE FROM auth_links WHERE hash = ?", link.key))
+          throw error
+    }
 
   def latestMail(address: String): Option[String] =
     db.one("""SELECT m.url FROM development_mail m JOIN auth_links l ON l.hash = m.link_hash

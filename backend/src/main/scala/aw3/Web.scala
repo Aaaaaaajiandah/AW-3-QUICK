@@ -10,7 +10,8 @@ import scala.collection.mutable
 import scala.util.control.NonFatal
 import ujson.{Null, Obj, Str, Value}
 
-final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData, staticRoot: Path, port: Int) extends AutoCloseable:
+final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData, staticRoot: Path, port: Int,
+    publicOrigin: Option[String] = None, bind: String = "127.0.0.1") extends AutoCloseable:
   private val Session = "aw3_session"
   private val MailBrowser = "aw3_mail_browser"
   private val TokenPattern = "[a-zA-Z0-9_-]{43}".r
@@ -22,7 +23,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
   private val root = staticRoot.toAbsolutePath.normalize()
   private val executor = Executors.newCachedThreadPool()
   private val scheduler = Executors.newSingleThreadScheduledExecutor()
-  private val server = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0)
+  private val server = HttpServer.create(new InetSocketAddress(bind, port), 0)
   private final case class Feed(session: String, queue: LinkedBlockingQueue[String] = new LinkedBlockingQueue[String](8))
   private val feeds = mutable.Set.empty[Feed]
 
@@ -50,17 +51,19 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     executor.shutdownNow()
 
   private def header(exchange: HttpExchange, name: String): String = Option(exchange.getRequestHeaders.getFirst(name)).getOrElse("")
-  private def origin(exchange: HttpExchange): String =
+  private def origin(exchange: HttpExchange): String = publicOrigin.getOrElse {
     val host = header(exchange, "Host").toLowerCase(Locale.ROOT)
     if !HostPattern.matches(host) then throw RequestError(403, "Open AW3 from its localhost address.")
     s"http://$host"
+  }
 
   private def cookieValue(exchange: HttpExchange, name: String): Option[String] =
     header(exchange, "Cookie").split(';').iterator.map(_.trim).find(_.startsWith(name + "="))
       .map(_.drop(name.length + 1)).filter(TokenPattern.matches(_))
 
   private def cookie(name: String, value: String, lifetime: Int): String =
-    s"$name=$value; Path=/; HttpOnly; SameSite=Strict; Max-Age=$lifetime"
+    val secure = if publicOrigin.isDefined then "; Secure" else ""
+    s"$name=$value; Path=/; HttpOnly; SameSite=Strict; Max-Age=$lifetime$secure"
 
   private def json(exchange: HttpExchange): Obj =
     if header(exchange, "Content-Type").takeWhile(_ != ';').trim != "application/json" then
@@ -199,7 +202,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
             "realName" -> Accounts.name(text(body,"realName"), "real name"),
             "displayName" -> Accounts.name(text(body,"displayName"), "display name"))) else None
           accounts.issue(address, path.stripPrefix("/api/"), browser, site, exchange.getRemoteAddress.getAddress.getHostAddress, account, signup)
-          Reply(202, Obj("ok" -> true), Some(cookie(MailBrowser, browser, 3600)))
+          Reply(202, Obj("ok" -> true, "delivery" -> accounts.delivery), Some(cookie(MailBrowser, browser, 3600)))
         case _ => authenticatedPost(path, session, body)
     }
 

@@ -39,7 +39,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** A new player can register and verify with an eligible test mailbox. An unverified or ineligible account cannot join, submit a command or subscribe to game events.
 
-**Local account and lobby playtest.** Tests cover verification using the development inbox, access to the lobby, shared commands and live stream, email changes, and two simultaneous attempts to reserve one country. Deployment mail delivery is still pending.
+**Local account and lobby playtest.** Tests cover verification using the development inbox, access to the lobby, shared commands and live stream, email changes, and two simultaneous attempts to reserve one country. Hosted email delivery is implemented through Resend. An integration test covers provider retries, the public HTTPS link, secure cookies, and using a link once in the browser that requested it. Staging still needs a verified sender and a real school-mailbox test.
 
 ## Stage 2 — Build the world and map picker
 
