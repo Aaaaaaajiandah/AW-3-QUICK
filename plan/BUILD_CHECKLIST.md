@@ -1,0 +1,122 @@
+# AW3 / Asian War 3 — Build checklist
+
+Use this checklist with the [game design and complete country roster](GAME_DESIGN.md). Complete each stage's exit check before relying on it in a later stage. Leave a staging link, test result, screenshot or short playtest note at each exit.
+
+## Contents
+
+- [Stage 0 — Approve scope and prototype](#stage-0--approve-scope-and-prototype)
+- [Stage 1 — Set up TypeScript and accounts](#stage-1--set-up-typescript-and-accounts)
+- [Stage 2 — Build the world and map picker](#stage-2--build-the-world-and-map-picker)
+- [Stage 3 — Add admin and round controls](#stage-3--add-admin-and-round-controls)
+- [Stage 4 — Build the economy and regular gameplay](#stage-4--build-the-economy-and-regular-gameplay)
+- [Stage 5 — Add rich items and late-game rules](#stage-5--add-rich-items-and-late-game-rules)
+- [Stage 6 — Produce assets and optional 3D aiming](#stage-6--produce-assets-and-optional-3d-aiming)
+- [Stage 7 — Ship four cutscenes](#stage-7--ship-four-cutscenes)
+- [Stage 8 — Export, playtest and launch](#stage-8--export-playtest-and-launch)
+
+## Stage 0 — Approve scope and prototype
+
+- [ ] Settle the World roster, map boundary presentation and how additional playable map entries appear in the picker.
+- [ ] Confirm opening funds, active game day, round length, victory scoring, and the difference between pause and end.
+- [ ] Confirm proposed behavior for ICBM, Europe Pass, Cannon III piercing, V1 shelter odds, the legacy Hyperloop, and the revival fee.
+- [ ] Sketch the account-to-game flow, lobby, map, country card, shop, treasury, order queue and admin screen.
+- [ ] Build a throwaway browser map prototype. Confirm that a player can select a microstate, follow a movement link, and switch a selection between views.
+- [ ] Log the reference Chromebook, browser matrix, accessibility targets, asset budget and expected pilot player count.
+
+**Exit check.** A reviewer can follow the screen flow and identify every rule that needs a playtest decision.
+
+## Stage 1 — Set up TypeScript and accounts
+
+- [ ] Set up the browser client, shared game types and server code. Make type checking, tests, and production build scripts runnable from a clean checkout.
+- [ ] Define persisted accounts, verification, sessions and roles. Configure a development mail inbox and keep deployment mail secrets on the server.
+- [ ] Implement sign-up with required real name, exact `bsd48.org` email domain validation, and a separate public display name.
+- [ ] Add expiring single-use verification links, behavioral limits on sign-ups and resends, logout and re-verification after an address change.
+- [ ] Protect the lobby, game endpoints and live connection with the same verified-account rule. Keep names and emails out of gameplay responses and game telemetry.
+- [ ] Test allowed domain case variants, malformed addresses, other domains, subdomains and suffix lookalikes. Cover rejected and replayed verification links.
+- [ ] Add the saved intro completion or skip state and connect it to a placeholder scene for the first verified session.
+
+**Exit check.** A new player can register and verify with an eligible test mailbox. An unverified or ineligible account cannot join, submit a command or subscribe to game events.
+
+## Stage 2 — Build the world and map picker
+
+- [ ] Pin and import the Natural Earth release. Document the geometry mapping and label overrides for the [195 baseline entries and five extras](GAME_DESIGN.md#world-map-and-roster).
+- [ ] Produce zoom-level geometry, a world outline, coastline and borders, selection markers, and inset controls for microstates, enclaves and small islands.
+- [ ] Define stable IDs and authored land, sea, airfield, port and island links. Separate visual-only regions from territories that can be owned.
+- [ ] Build **World** as the full launch map and provide map configuration for later regional scenarios. Implement preview, search, accessible country list, map selection and country confirmation.
+- [ ] Prevent two players from claiming the same starting country, including simultaneous claims.
+- [ ] Validate all 200 playable entries against the approved roster. Require a valid selection, spawn, movement link, asset reference, and a full ownership and income cycle for each.
+- [ ] Check tiny territories, landlocked countries, remote islands, enclaves, overlapping markers, cross-map wrap and continent-spanning viewport changes.
+
+**Exit check.** Every World entry is visible and playable, and the same country can be selected from the map and the search list.
+
+## Stage 3 — Add admin and round controls
+
+- [ ] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
+- [ ] Enforce admin and owner permissions on the server, require fresh authentication on sensitive controls and add an auditable record of changes.
+- [ ] Build Lobby, Running, Paused and Ended states. Add Start, Stop / Pause, Resume and End Round actions with clear labels and current status feedback.
+- [ ] Surface open country reservations, active time, player count, game version and final standings.
+- [ ] Lock starting seats when a round starts. Select the map and match duration during setup. Allow a new lobby after the prior round ends.
+- [ ] Persist and restore state after refresh or a server restart. Make concurrent admin actions resolve in server order and reject invalid transitions.
+- [ ] Verify that pausing freezes day payout timers, movement, cooldowns, charge windows and pending impacts. Resume with the same remaining times.
+
+**Exit check.** An owner can add an admin by verified school email. That admin can start, stop, resume and end the match. A player account and a revoked admin cannot use those controls.
+
+## Stage 4 — Build the economy and regular gameplay
+
+- [ ] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
+- [ ] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
+- [ ] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
+- [ ] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
+- [ ] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
+- [ ] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
+- [ ] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
+
+**Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
+
+## Stage 5 — Add rich items and late-game rules
+
+- [ ] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility.
+- [ ] Implement ICBM as an abstract board action with the agreed stack target. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
+- [ ] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival outcomes. Verify full capacity, eligibility and the recovery pool.
+- [ ] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
+- [ ] Implement the ChatGPT auto-commander with proposals, optional auto-orders, player-set budget, clear stop control and one action log. Validate all orders through the normal rules.
+- [ ] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
+- [ ] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
+- [ ] Add the $150B Orbital Interceptor. Verify purchases are restricted to the charged response window and that a successful intercept removes the cannon and cancels all pending shots from it.
+- [ ] Add Country Revive using the recorded $300B pre-loss wealth qualification and the agreed fee rule. Verify restored ownership, starter army and income, including the defeated player's last country.
+- [ ] Test simultaneous strike, intercept, pause and revive orders. Verify expired windows, interrupted charges, one-time outcomes and replayed inputs.
+
+**Exit check.** A staging scenario covers a multi-target orbital strike, a successful interception and a valid country revival. Economy playtests measure time to each price tier.
+
+## Stage 6 — Produce assets and optional 3D aiming
+
+- [ ] Finalize the art direction, map palette and readable ownership, selection, danger and ruined states. Verify each state has a shape, icon, pattern or label.
+- [ ] Deliver shop icons for all 20 items, unit silhouettes, interface art, detailed models, materials, animations, impact and restoration effects, and original UI sounds. Record authors and rights in the asset inventory.
+- [ ] Build the 3D camera, zoom, aim reticle, target highlighting, keyboard navigation, and touch controls. Resolve every selected model to its shared target ID.
+- [ ] Confirm targeting parity on regular items across ground, naval and aerial scenarios. The same snapshot and command yields the same result in either view.
+- [ ] Support a 2D fallback during model loading, device compatibility errors and WebGL context loss. Preserve the current country and order draft.
+- [ ] Compress and lazy-load 3D models and cutscene assets. Test startup time and 3D frame rate on the reference school device.
+
+**Exit check.** A player can buy, place and select a valid target for the same unit in both views and complete the order after switching back to 2D.
+
+## Stage 7 — Ship four cutscenes
+
+- [ ] Approve storyboards, captions, sound, and reduced-motion alternatives for the first-account intro, orbital strike, orbital intercepted and country revive.
+- [ ] Produce cutscenes in a shared visual style with consistent map, camera, interface and audio assets. Include a clear skip action in each.
+- [ ] Trigger the intro after first account verification and save completed or skipped status. Verify login on a second browser respects that status.
+- [ ] Connect special scenes to committed match events only. Show pre-impact alerts separately during the orbital response window.
+- [ ] Verify affected players see each resolved event once, with an event feed entry for missed scenes. Test skipping, reconnecting, slow media loads and reduced-motion mode.
+- [ ] Check transitions from each cinematic into the correct map state. Confirm the crater, protected target and revived country agree with the authoritative result.
+
+**Exit check.** All four sequences run in the production web build with captions, skip and fallback, and gameplay and admin controls stay responsive.
+
+## Stage 8 — Export, playtest and launch
+
+- [ ] Generate the deployable browser export and deploy the TypeScript server, datastore and static assets to staging with HTTPS and a functioning verification mail sender.
+- [ ] Run the school-account registration, admin invitation, map selection, daily income, normal orders, 3D commands and special-cutscene flows end to end on representative browsers.
+- [ ] Run a multi-player pilot with 2D-only and 3D devices. Measure startup, targeting clarity, disconnect recovery, income pace and performance with a populated World map.
+- [ ] Check keyboard navigation, captions and motion settings. Verify staging targets for load time, frame rate and usable 2D fallback on the reference device.
+- [ ] Confirm account data access and retention, mail delivery, recovery from a database backup, and a staging rollback. Ensure diagnostic logs keep personal records private.
+- [ ] Fix launch-blocking playtest results and release the web build to the intended school audience. Start the first live round from the admin screen.
+
+**Exit check.** A verified player goes from signup and intro to selecting any available World country and completing a real turn in the deployed web game.
