@@ -1,0 +1,269 @@
+package aw3
+
+import java.nio.file.{Files, Path}
+import munit.FunSuite
+import scala.util.Using
+import ujson.{Arr, Null, Obj}
+
+final class ServerSuite extends FunSuite:
+  private val data = GameData.load(Path.of("../dist/game-data.json"))
+  private val origin = "http://localhost:4173"
+  private val host = "host@bsd48.org"
+
+  private def code(accounts: Accounts, email: String): String = accounts.latestMail(email).get.split("#verify=")(1)
+
+  private def verified(accounts: Accounts, email: String, name: String): String =
+    accounts.issue(email, "signup", email, origin, "fixture", None, Some(Obj("realName" -> "Private Name", "displayName" -> name)))
+    val session = accounts.verify(code(accounts, email), Some(email), None)
+    accounts.intro(accounts.session(Some(session)).get, "completed")
+    session
+
+  private def status(expected: Int)(action: => Any): Unit =
+    assertEquals(intercept[RequestError](action).status, expected)
+
+  test("school validation, single-use browser-bound email links, rate limits, and address changes") {
+    assertEquals(Accounts.email(" Pilot.Name+2@BSD48.ORG "), "pilot.name+2@bsd48.org")
+    Seq("a@other.org", "a@sub.bsd48.org", "a@bsd48.org.example", "a..b@bsd48.org", "a@bsd48.org@bsd48.org").foreach(address =>
+      status(400)(Accounts.email(address)))
+    assertEquals(Accounts.name("  雷  ", "real name"), "雷")
+    assertEquals(Accounts.name("D’Arcy", "real name"), "D’Arcy")
+    var time = 1_000_000L
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, () => time, None)
+      val email = "player@bsd48.org"
+      def request(): Unit = accounts.issue(email, "signup", "browser", origin, "fixture", None,
+        Some(Obj("realName" -> "Private Name", "displayName" -> "Player")))
+      (1 to 5).foreach(_ => request())
+      status(429)(request())
+      val expired = code(accounts, email)
+      time += 30 * 60_000
+      status(400)(accounts.verify(expired, Some("browser"), None))
+      request()
+      val secret = code(accounts, email)
+      status(403)(accounts.verify(secret, Some("another browser"), None))
+      val login = accounts.verify(secret, Some("browser"), None)
+      status(400)(accounts.verify(secret, Some("browser"), None))
+      val account = accounts.session(Some(login)).get
+      accounts.intro(account, "skipped")
+      accounts.issue(email, "signin", "second browser", origin, "fixture", None, None)
+      val other = accounts.verify(code(accounts, email), Some("second browser"), None)
+      assertEquals(accounts.session(Some(other)).get.intro, "skipped")
+      val replacement = "new@bsd48.org"
+      accounts.issue(replacement, "email", "browser", origin, "fixture", Some(account), None)
+      assertEquals(accounts.session(Some(login)).get.email, email)
+      status(403)(accounts.verify(code(accounts, replacement), Some("browser"), None))
+      val moved = accounts.verify(code(accounts, replacement), Some("browser"), Some(login))
+      assertEquals(accounts.session(Some(moved)).get.email, replacement)
+      assertEquals(accounts.session(Some(other)), None)
+      accounts.logout(moved)
+      assertEquals(accounts.session(Some(moved)), None)
+    }
+  }
+
+  test("admin invitations require the verified address and current permissions") {
+    var time = 1_000_000L
+    Using.resource(new Database(":memory:")) { db =>
+      val now = () => time
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val hostSession = verified(accounts, host, "Owner")
+      val owner = accounts.session(Some(hostSession)).get
+      val target = "delegate@bsd48.org"
+      val guest = accounts.session(Some(verified(accounts, "guest@bsd48.org", "Guest"))).get
+      status(403)(accounts.admins.view(guest))
+      accounts.admins.change(owner, "invite", target)
+      status(409)(accounts.admins.change(owner, "invite", target))
+      status(409)(accounts.admins.change(guest, "accept", ""))
+      val delegate = verified(accounts, target, "Delegate")
+      val invitee = accounts.session(Some(delegate)).get
+      assert(accounts.admins.access(invitee)("adminInvite").bool)
+      accounts.admins.change(invitee, "accept", "")
+      val admin = accounts.session(Some(delegate)).get
+      assertEquals(admin.role, "admin")
+      status(403)(accounts.admins.view(admin))
+      rounds.reserve(admin, 1, Some("ITA"))
+      rounds.manage(admin, 1, "start", 30, "")
+      rounds.manage(admin, 1, "pause", 30, "")
+      time += 10 * 60_000
+      status(403)(accounts.admins.change(owner, "revoke", target))
+      accounts.issue(host, "signin", host, origin, "fixture", None, None)
+      val fresh = accounts.session(Some(accounts.verify(code(accounts, host), Some(host), Some(hostSession)))).get
+      status(409)(accounts.admins.change(fresh, "revoke", host))
+      accounts.admins.change(fresh, "revoke", target)
+      assertEquals(accounts.session(Some(delegate)).get.role, "player")
+      status(403)(rounds.manage(admin, 1, "resume", 30, ""))
+      val actions = accounts.admins.view(fresh)("history").arr.map(item => item("action").str).toVector
+      assertEquals(actions, Vector("revoke", "accept", "invite", "owner"))
+      assert(!ujson.write(rounds.lobby(guest)).contains("@bsd48.org"))
+      val guestAddress = guest.email
+      accounts.admins.change(fresh, "invite", guestAddress)
+      accounts.admins.change(fresh, "cancel", guestAddress)
+      assert(!accounts.admins.access(guest)("adminInvite").bool)
+    }
+  }
+
+  test("world round state processes queued claims and payouts once across a restart") {
+    val file = Files.createTempFile("aw3-scala-rounds-", ".sqlite")
+    val name = file.toString
+    var time = 1_000_000L
+    val now = () => time
+    val buy = Obj("type" -> "purchase", "country" -> "SGP", "item" -> "industry")
+    try
+      val (ownerSession, wingSession) = Using.resource(new Database(name)) { db =>
+        val accounts = new Accounts(db, now, Some(host))
+        val rounds = new Rounds(db, new Game(data), now, 60_000)
+        val ownerSession = verified(accounts, host, "Owner")
+        val wingSession = verified(accounts, "wing@bsd48.org", "Wing")
+        val owner = accounts.session(Some(ownerSession)).get
+        val wing = accounts.session(Some(wingSession)).get
+        status(403)(rounds.manage(wing, 1, "start", 3, ""))
+        rounds.reserve(owner, 1, Some("SGP"))
+        status(409)(rounds.reserve(wing, 1, Some("SGP")))
+        rounds.reserve(wing, 1, Some("THA"))
+        rounds.manage(owner, 1, "start", 3, "")
+        status(409)(rounds.reserve(owner, 1, Some("VAT")))
+        rounds.play(owner, 1, "purchase-request", buy)
+        rounds.play(owner, 1, "purchase-request", buy)
+        assertEquals(rounds.lobby(owner)("round")("match")("treasury").num.toLong, 3_000_000_000L)
+        rounds.play(owner, 1, "owner-movement", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
+        rounds.play(wing, 1, "wing-movement", Obj("type" -> "move", "from" -> "THA", "to" -> "MYS", "army" -> "soldiers"))
+        time += 45_000
+        rounds.manage(owner, 1, "pause", 3, "")
+        (ownerSession, wingSession)
+      }
+      time += 120_000
+      Using.resource(new Database(name)) { db =>
+        val accounts = new Accounts(db, now, None)
+        val rounds = new Rounds(db, new Game(data), now, 5000)
+        val owner = accounts.session(Some(ownerSession)).get
+        val wing = accounts.session(Some(wingSession)).get
+        assert(!rounds.tick())
+        assertEquals(rounds.lobby(owner)("round")("activeMs").num.toLong, 45_000L)
+        rounds.manage(owner, 1, "resume", 3, "")
+        time += 15_000
+        assert(rounds.tick())
+        assert(!rounds.tick())
+        val view = rounds.lobby(owner)("round")
+        assertEquals(view("day").num.toInt, 2)
+        assertEquals(view("owners")("MYS").str, "Owner")
+        assertEquals(view("match")("treasury").num.toLong, 4_500_000_000L)
+        assert(rounds.lobby(wing)("round")("match")("events")(1)("title").str.contains("blocked"))
+        rounds.manage(owner, 1, "end", 3, "")
+        assertEquals(rounds.lobby(wing)("round")("standings")(0)("displayName").str, "Owner")
+        rounds.manage(owner, 1, "new", 3, "")
+        assertEquals(rounds.lobby(wing)("round")("map").str, "world")
+        assertEquals(rounds.lobby(wing)("reservations").arr.size, 0)
+      }
+    finally
+      Seq(file, Path.of(name + "-wal"), Path.of(name + "-shm")).foreach(Files.deleteIfExists(_))
+  }
+
+  test("a persisted regional round and match can omit their map field") {
+    Using.resource(new Database(":memory:")) { db =>
+      val now = () => 1_000_000L
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val account = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      rounds.manage(account, 1, "map", 30, "asia-pacific")
+      rounds.reserve(account, 1, Some("JPN"))
+      rounds.manage(account, 1, "start", 30, "")
+      db.update("UPDATE rounds SET state = json_remove(state, '$.map', '$.players[0].match.map') WHERE id = 1")
+      val round = rounds.lobby(account)("round")
+      assertEquals(round("map").str, "asia-pacific")
+      assertEquals(round("match")("territories").obj.size, 19)
+      assertEquals(round("match")("treasury").num.toLong, 5_000_000_000L)
+    }
+  }
+
+  test("map changes respect reserved seats and the final scheduled payout occurs once") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      rounds.reserve(owner, 1, Some("VAT"))
+      status(409)(rounds.manage(owner, 1, "map", 30, "asia-pacific"))
+      assertEquals(rounds.lobby(owner)("yourCountry").str, "VAT")
+      rounds.reserve(owner, 1, Some("JPN"))
+      rounds.manage(owner, 1, "map", 30, "asia-pacific")
+      status(400)(rounds.reserve(owner, 1, Some("VAT")))
+      rounds.manage(owner, 1, "start", 1, "")
+      status(409)(rounds.manage(owner, 1, "map", 30, "world"))
+      time += 4 * 60_000
+      assert(rounds.tick())
+      assert(!rounds.tick())
+      val round = rounds.lobby(owner)("round")
+      assertEquals(round("phase").str, "ended")
+      assertEquals(round("activeMs").num.toLong, 60_000L)
+      assertEquals(round("match")("treasury").num.toLong, 5_500_000_000L)
+      assertEquals(round("audit")(0)("action").str, "time-limit")
+    }
+  }
+
+  test("defense affects a battle and capture transfers the complex before income is paid") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.manage(owner, 1, "start", 30, "")
+      val attack = Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")
+      rounds.play(rival, 1, "place-complex", Obj("type" -> "purchase", "country" -> "MYS", "item" -> "industry"))
+      status(409)(rounds.play(owner, 1, "attack-neutral", Obj("type" -> "attack", "from" -> "SGP", "to" -> "IDN", "army" -> "soldiers")))
+      status(409)(rounds.play(owner, 1, "move-rival", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")))
+      rounds.play(owner, 1, "ordered-attack", attack)
+      rounds.play(rival, 1, "ordered-guard", Obj("type" -> "defend", "from" -> "MYS", "army" -> "soldiers"))
+      status(409)(rounds.play(rival, 1, "duplicate-army", Obj("type" -> "move", "from" -> "MYS", "to" -> "THA", "army" -> "soldiers")))
+      time += 60_000
+      assert(rounds.tick())
+      val held = rounds.lobby(rival)("round")
+      assertEquals(held("owners")("MYS").str, "Rival")
+      assertEquals(held("match")("territories")("MYS")("soldiers").num.toInt, 0)
+      assertEquals(held("match")("treasury").num.toLong, 4_000_000_000L)
+      val repelled = rounds.lobby(owner)("round")("match")
+      assertEquals(repelled("territories")("SGP")("soldiers").num.toInt, 0)
+      assertEquals(repelled("events")(1)("title").str, "Attack on Malaysia repelled")
+
+      rounds.play(owner, 1, "place-army", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "tanks"))
+      rounds.play(owner, 1, "second-attack", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks"))
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 120_000
+      assert(!rounds.tick())
+      assertEquals(rounds.lobby(owner)("round")("owners")("MYS").str, "Rival")
+      rounds.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(rounds.tick())
+      assert(!rounds.tick())
+      val captured = rounds.lobby(owner)("round")
+      assertEquals(captured("owners")("MYS").str, "Owner")
+      assert(captured("match")("territories")("MYS")("industry").bool)
+      assertEquals(captured("match")("territories")("MYS")("tanks").num.toInt, 1)
+      assertEquals(captured("match")("treasury").num.toLong, 6_000_000_000L)
+      val defeated = rounds.lobby(rival)("round")("match")
+      assert(!defeated("territories")("MYS")("owned").bool)
+      assert(!defeated("territories")("MYS")("industry").bool)
+      assertEquals(defeated("treasury").num.toLong, 4_000_000_000L)
+    }
+  }
+
+  test("losing an army before its order cannot move a replacement or resolve a second attack") {
+    val dataGame = new Game(data)
+    val first = dataGame.purchase(dataGame.start("SGP", "world"), "SGP", "tanks")
+    val second = dataGame.start("MYS", "world")
+    val third = dataGame.start("THA", "world")
+    val attacker = Player(1, "First", "SGP", dataGame.queue(first, Order(1, "SGP", "MYS", "tanks", "attack")))
+    val defender = Player(2, "Second", "MYS", dataGame.queue(second, Order(2, "MYS", "THA", "soldiers", "attack")))
+    val other = Player(3, "Third", "THA", third)
+    val round = Round(1, "world", 0, "running", 60_000, 30, 0, 0, Some(1_000_000), 3, Vector(attacker, defender, other))
+    val resolved = new DayOrders(round, dataGame).resolve()
+    assertEquals(resolved.ownership("MYS").accountId, 1L)
+    assertEquals(resolved.ownership("THA").accountId, 3L)
+    val defeated = resolved.players.find(_.accountId == 2).get.state
+    assertEquals(defeated.events(1).title, "Order to Thailand canceled")
+    assertEquals(defeated.territories("MYS").soldiers, 0)
+  }

@@ -4,14 +4,14 @@ AW3 has a 2D practice game and shared multiplayer on the 200-entry World board o
 
 ## Run the playtest
 
-Use Node.js 24 or later.
+Use Node.js 24 or later for the TypeScript client build and JDK 17 with sbt for the Scala backend.
 
 ```sh
 npm ci
 npm run dev
 ```
 
-Open [the local game](http://127.0.0.1:4173). The server builds the source at startup. Restart it after changing source files.
+Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser files and launches the Scala server. Restart it after changing source files. With the browser already built, `cd backend` and `sbt run` also start the server.
 
 ## Try a shared round
 
@@ -23,7 +23,9 @@ Open [the local game](http://127.0.0.1:4173). The server builds the source at st
    ```
 
 3. Finish or skip the briefing, then reserve a country. Click the map or use the search and country picker. Try **Holy See** to find Vatican City or zoom into the selected country. A separate browser profile and test address can join as a second player.
-4. An owner starts the round from **Round controls**. Inspect your country to buy Soldiers, Tanks, or an Industrial Complex. Queue an army to move to an adjacent country. At the day boundary, the first queued army to a neutral country claims it and income is paid based on the resulting holdings. Rival-controlled countries block movement in this build.
+4. An owner starts the round from **Round controls**. Inspect your country to buy Soldiers, Tanks, or an Industrial Complex. Choose **Move** for a neutral or friendly destination, **Attack** for a linked rival country, or **Defend** to guard your current country. Orders resolve at the day boundary before income is paid.
+
+Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.
 
 For a local owner playtest, start the server from PowerShell with the following settings. Sign up or sign in as `host@bsd48.org` and verify it through the inbox. The first verified account matching `AW3_OWNER_EMAIL` gains the owner role. The owner can pause and resume the timer, end the round with a recently verified sign-in, and open the next lobby.
 
@@ -37,17 +39,26 @@ The default day is 24 active hours. `AW3_DAY_SECONDS` changes the day length for
 
 New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in **Round controls** before the round starts. Existing reservations are kept if they are available on the new map.
 
-The server stores accounts, the inbox, reservations, and round snapshots in `.aw3/playtest.sqlite`. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. Deployment email and rival combat are future milestones. [Node.js SQLite](https://nodejs.org/download/release/v24.11.1/docs/api/sqlite.html)
+Open **Manage admins** from **Round controls** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
+
+The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. The wider shop, naval and air gameplay, and deployment email are future milestones.
+
+## Hosting
+
+Deploy the Scala server on a host that supports a JVM runtime or Docker. One service can serve the compiled TypeScript client, API, and live lobby at the same HTTPS origin. Keeping SQLite for a pilot requires persistent storage, with `AW3_DATABASE` pointing to a file on that volume. The release design calls for managed PostgreSQL.
+
+The current server is configured for localhost and uses a development inbox. Before an online pilot, add the hosting port and HTTPS origin, secure cookies, a real verification email sender, and a database backup and restore check.
 
 ## Checks
 
 ```sh
 npm test
+npm run test:backend
 npm run typecheck
 npm run build
 ```
 
-The build writes browser files to `dist/`. The integration tests open a temporary localhost server. The [build checklist](plan/BUILD_CHECKLIST.md) tracks the remaining stages.
+The build writes browser files and a generated board and shop catalog to `dist/`. Scala reads that catalog at startup. The TypeScript tests cover local gameplay and geography. The Scala tests cover account and round behavior. The [build checklist](plan/BUILD_CHECKLIST.md) tracks the remaining stages.
 
 ## Map source
 

@@ -2,4 +2,7 @@ node_modules/
 dist/
 .hallmark/
 .aw3/
+backend/target/
+backend/project/target/
+backend/.bsp/
 

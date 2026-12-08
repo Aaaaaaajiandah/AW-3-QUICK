@@ -1,6 +1,6 @@
 # AW3 / Asian War 3 — Game design
 
-AW3 is a private multiplayer strategy game for the browser. Players choose a starting country on a world map, build an economy, and command stylized units across land, sea, and air. Build the 2D strategy map first, then add an optional 3D command view powered by the same TypeScript rules. All prices use fictional in-game currency. The [build checklist](BUILD_CHECKLIST.md) defines the delivery stages.
+AW3 is a private multiplayer strategy game for the browser. Players choose a starting country on a world map, build an economy, and command stylized units across land, sea, and air. Build the 2D strategy map first, then add an optional 3D command view that submits the same game commands. All prices use fictional in-game currency. The [build checklist](BUILD_CHECKLIST.md) defines the delivery stages.
 
 ## Contents
 
@@ -11,7 +11,7 @@ AW3 is a private multiplayer strategy game for the browser. Players choose a sta
 - [Unit controls and 3D aiming](#unit-controls-and-3d-aiming)
 - [Shop and item rules](#shop-and-item-rules)
 - [Cutscenes and assets](#cutscenes-and-assets)
-- [TypeScript architecture and web release](#typescript-architecture-and-web-release)
+- [Client, server, and web release](#client-server-and-web-release)
 - [Defaults to confirm in playtesting](#defaults-to-confirm-in-playtesting)
 
 ## Account and first session
@@ -124,13 +124,13 @@ Use the same original visual style across the intro and all three special-event 
 - Give every sequence captions, a skip button, a reduced-motion/flash option and a static summary. Alert an eligible defender during the orbital response window. Play the result scene after the decision, so cinematics cannot make anyone miss the intercept window.
 - Present special scenes to affected players and show a compact feed entry to everyone else. Persist server event IDs to avoid replay after reconnect. Keep the feed description available if a player misses, disables or skips a scene.
 
-## TypeScript architecture and web release
+## Client, server, and web release
 
 | Area | Plan |
 | --- | --- |
 | Shared game package | Stable IDs, commands, item definitions, map rules, event contracts, visibility rules and deterministic resolution. Keep browser rendering and storage outside this package. |
 | Browser client | TypeScript UI with a 2D map renderer and a lazy-loaded WebGL 3D scene. The HUD, keyboard controls, click/tap actions and event feed continue to work when 3D is disabled. |
-| Game server | TypeScript API for authentication, catalog, admin actions and commands. Use a live connection for ordered events, reconnection and updated snapshots. Filter game information to the logged-in player's permissions and visibility. |
+| Game server | Scala API for authentication, catalog, admin actions and commands. Serve the TypeScript browser build at the same origin. Use the shared board and catalog data and a live connection for ordered events, reconnection and updated snapshots. Validate and resolve multiplayer commands on the server, and filter game information to the logged-in player's permissions and visibility. |
 | Persistence | Use PostgreSQL for players, roles, rounds, map versions, ownership, inventories, orders, event records and the ledger. Store currency in integer units and serialize exact values safely. Use transactional updates and unique request and event IDs so retries and simultaneous commands produce one correct outcome. |
 | Web export | Build the browser client into deployable static files and deploy the game API and database alongside it. Configure HTTPS, the verification mail sender, the asset host and production environment settings. Keep secrets on the server. Test the production build and a rollback in staging before release. |
 

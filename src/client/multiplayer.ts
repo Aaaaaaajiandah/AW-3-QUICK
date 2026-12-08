@@ -1,5 +1,5 @@
 import { countryById, mapNames, type CountryId, type MapId } from '../game/board.ts';
-import type { AccountSession, LobbySnapshot, RoundAction, RoundPhase } from '../game/lobby.ts';
+import type { AccountAccess, AccountSession, AdminAccess, AdminAction, LobbySnapshot, RoundAction, RoundPhase } from '../game/lobby.ts';
 import { escapeHtml } from './dom.ts';
 import { money } from '../game/rules.ts';
 import { mountLobbyPicker } from './lobby-picker.ts';
@@ -30,6 +30,10 @@ const phaseNames: Record<RoundPhase, string> = { lobby: 'Lobby', running: 'Runni
 const actionNames: Record<RoundAction | 'time-limit', string> = {
   map: 'Changed map', start: 'Started round', pause: 'Paused round', resume: 'Resumed round', end: 'Ended round', new: 'Opened lobby', 'time-limit': 'Reached time limit',
 };
+const accessActions: Record<AdminAction | 'owner', string> = {
+  invite: 'Invited admin', cancel: 'Canceled invitation', revoke: 'Revoked admin', accept: 'Accepted invitation', owner: 'Verified owner',
+};
+const freshLinkButton = '<button class="button secondary" type="button" data-account="fresh-link">Get fresh sign-in link</button>';
 
 function timeLabel(milliseconds: number) {
   const total = Math.ceil(milliseconds / 1000);
@@ -50,6 +54,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   let busy = false;
   let signup = true;
   let settings = false;
+  let adminAccess: AdminAccess | null = null;
   let account: AccountSession | null = null;
   let waiting: RequestForm | null = null;
   let lobby: LobbySnapshot | null = null;
@@ -117,8 +122,38 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         <div class="account-actions"><button class="button secondary" type="button" data-account="settings">Account settings</button>
         <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>
       <div id="round-admin"></div>
+      <div id="admin-invite" hidden></div>
       <div id="lobby-open"><p class="account-detail">Loading available countries…</p></div>
       <div id="round-standings" hidden></div><div id="round-board" hidden></div>`;
+  }
+
+  function adminView(access: AdminAccess) {
+    const row = (email: string, label: string, detail: string, action: 'cancel' | 'revoke', button: string) => `
+      <div class="log-row"><div><strong>${escapeHtml(label)}</strong><span>${escapeHtml(detail)}</span></div>
+      <button class="button secondary" type="button" data-admin-action="${action}" data-admin-email="${escapeHtml(email)}">${button}</button></div>`;
+    return `${title('Admin access', 'Invite school accounts to help run multiplayer rounds.')}
+      <div class="activity-content admin-access-grid"><section><h2>Invite an admin</h2>
+      <p class="account-detail">The recipient can accept from the lobby after verifying this address. Invitations expire after seven days.</p>
+      <form class="account-form" data-form="admin-invite">${emailField('School email')}
+        <button class="button primary" type="submit">Create invitation</button></form>
+      <div class="account-actions"><button class="button secondary" type="button" data-account="back">Back to round</button>${freshLinkButton}</div></section>
+      <section><h2>Active admins</h2>${access.admins.map(entry => row(entry.email, entry.displayName, entry.email, 'revoke', 'Revoke')).join('') || '<p class="empty-list">No admins have accepted yet.</p>'}
+      <h2 class="admin-section-heading">Pending invitations</h2>${access.invitations.map(entry => row(entry.email, entry.email, `Expires ${new Date(entry.expires).toLocaleString()}`, 'cancel', 'Cancel')).join('') || '<p class="empty-list">No pending invitations.</p>'}
+      <div class="account-actions"><button class="button secondary" type="button" data-account="admin-access">Refresh list</button></div></section>
+      <section><h2>Access history</h2>${access.history.map(entry => `<div class="log-row"><div><strong>${accessActions[entry.action]}</strong>
+      <span>${escapeHtml(entry.actor)} · ${escapeHtml(entry.email)}</span></div><span>${new Date(entry.at).toLocaleString()}</span></div>`).join('') || '<p class="empty-list">No admin changes recorded yet.</p>'}</section></div>`;
+  }
+
+  function updateInvite() {
+    const slot = root.querySelector<HTMLElement>('#admin-invite');
+    if (!slot) return;
+    const invited = account?.adminInvite === true;
+    if (slot.hidden === !invited && slot.dataset.fresh === String(account?.freshAuth)) return;
+    slot.hidden = !invited;
+    slot.dataset.fresh = String(account?.freshAuth);
+    slot.innerHTML = invited ? `<section class="round-admin-card"><h2>Admin invitation</h2>
+      <p class="account-detail">The owner invited your verified school account to manage rounds.</p>
+      <div class="account-actions">${account?.freshAuth ? '<button class="button primary" type="button" data-admin-action="accept">Accept invitation</button>' : freshLinkButton}</div></section>` : '';
   }
 
   function updateClock() {
@@ -149,8 +184,8 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     updateClock();
 
     const admin = root.querySelector<HTMLElement>('#round-admin')!;
-    if (account?.role !== 'player') {
-      const key = `${round.id}:${round.map}:${round.phase}:${lobby.reservations.length}:${round.audit.length}`;
+    if (account && account.role !== 'player') {
+      const key = `${account.role}:${round.id}:${round.map}:${round.phase}:${lobby.reservations.length}:${round.audit.length}`;
       if (key !== adminKey) {
         adminKey = key;
         const button = (action: string, label: string) => `<button class="button secondary" type="button" data-round-admin="${action}">${label}</button>`;
@@ -161,9 +196,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
           <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>`
           : round.phase === 'ended' ? button('new', 'Open next lobby')
             : `${button(round.phase === 'paused' ? 'resume' : 'pause', round.phase === 'paused' ? 'Resume round' : 'Pause round')}${button('end', 'End round')}${button('refresh', 'Get fresh sign-in link')}`;
-        admin.innerHTML = `<section class="round-admin-card"><h2>Round controls</h2><div class="account-actions">${controls}</div>
+        const access = account.role === 'owner' ? '<button class="button secondary" type="button" data-account="admin-access">Manage admins</button>' : '';
+        admin.innerHTML = `<section class="round-admin-card"><h2>Round controls</h2><div class="account-actions">${controls}${access}</div>
           ${round.audit.length ? `<details><summary>Admin activity</summary><ul>${round.audit.map(entry => `<li>${escapeHtml(entry.actor)} · ${actionNames[entry.action]} · ${new Date(entry.at).toLocaleString()}</li>`).join('')}</ul></details>` : ''}</section>`;
       }
+    } else if (adminKey) {
+      admin.innerHTML = '';
+      adminKey = '';
     }
 
     const open = root.querySelector<HTMLElement>('#lobby-open')!;
@@ -197,6 +236,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     if (!ready) markup = `${title('Multiplayer', 'Checking your session…')}`;
     else if (waiting) markup = waitingView(waiting);
     else if (!account) markup = authView();
+    else if (adminAccess && account.role === 'owner') markup = adminView(adminAccess);
     else if (settings) markup = settingsView();
     else if (account.intro === 'pending') markup = introView();
     else markup = lobbyView();
@@ -208,6 +248,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     root.innerHTML = `${markup}<p class="account-feedback" role="status"></p>`;
     alert(status);
     updateRound();
+    updateInvite();
     if (focus && visible) root.querySelector('h1')?.focus({ preventScroll: true });
   }
 
@@ -233,6 +274,12 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       if (connection !== stream) return;
       connectionStatus = 'Live';
       receive(JSON.parse(event.data) as LobbySnapshot);
+    });
+    stream.addEventListener('access', event => {
+      if (connection !== stream || !account) return;
+      const access: AccountAccess = JSON.parse(event.data);
+      account = { ...account, ...access };
+      updateInvite();
     });
     stream.onerror = () => {
       if (connection !== stream) return;
@@ -313,7 +360,28 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     receive(await api<LobbySnapshot>('round/command', {
       ...fields, roundId: String(lobby.round.id), requestId: crypto.randomUUID(),
     }, true));
-    alert(fields.type === 'purchase' ? 'Purchase complete.' : fields.type === 'cancel' ? 'Order canceled.' : 'Movement queued for the next day.');
+    const feedback: Record<string, string> = {
+      purchase: 'Purchase complete.', cancel: 'Order canceled.', move: 'Movement queued for the next day.',
+      attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.',
+    };
+    alert(feedback[fields.type] ?? 'Order sent.');
+  }
+
+  async function changeAccess(action: AdminAction, email: string | null = null) {
+    const result = await api<AccountResponse>('admin/access', { action, email });
+    account = result.account;
+    if (adminAccess) {
+      adminAccess = await api<AdminAccess>('admin/access');
+      render(true);
+    } else {
+      updateRound();
+      updateInvite();
+    }
+    const messages: Record<AdminAction, string> = {
+      invite: 'Invitation saved. The player can accept it from their verified account.',
+      cancel: 'Invitation canceled.', revoke: 'Admin access revoked.', accept: 'Invitation accepted. Round controls are available.',
+    };
+    alert(messages[action]);
   }
 
   root.addEventListener('submit', event => {
@@ -326,12 +394,20 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     else if (route === 'round-start') void run(button, () => manage('start', fields));
     else if (route === 'round-map') void run(button, () => manage('map', fields));
     else if (route === 'round-command') void run(button, () => command(fields));
+    else if (route === 'admin-invite') void run(button, () => changeAccess('invite', fields.email));
     else if (route === 'signup' || route === 'signin' || route === 'email') void run(button, () => sendLink({ route, fields }));
   });
 
   root.addEventListener('click', event => {
-    const button = (event.target as Element).closest<HTMLButtonElement>('[data-account], [data-round-admin], [data-round-cancel]');
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-account], [data-admin-action], [data-round-admin], [data-round-cancel]');
     if (!button || busy) return;
+    const adminAction = button.dataset.adminAction as AdminAction | undefined;
+    if (adminAction) {
+      if (adminAction !== 'revoke' || window.confirm('Revoke this player’s admin access?')) {
+        void run(button, () => changeAccess(adminAction, button.dataset.adminEmail ?? null));
+      }
+      return;
+    }
     if (button.dataset.roundCancel) {
       void run(button, () => command({ type: 'cancel', order: button.dataset.roundCancel! }));
       return;
@@ -350,7 +426,10 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         break;
       case 'back':
         if (waiting) waiting = null;
-        else settings = false;
+        else {
+          settings = false;
+          adminAccess = null;
+        }
         alert('');
         render(true);
         connect();
@@ -360,6 +439,15 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         disconnect();
         alert('');
         render(true);
+        break;
+      case 'admin-access':
+        void run(button, async () => {
+          adminAccess = await api<AdminAccess>('admin/access');
+          render(true);
+        });
+        break;
+      case 'fresh-link':
+        if (account) void run(button, () => sendLink({ route: 'signin', fields: { email: account!.email } }));
         break;
       case 'resend':
         if (waiting) void run(button, () => sendLink(waiting!, true));
@@ -380,6 +468,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
           account = null;
           lobby = null;
           settings = false;
+          adminAccess = null;
           signup = false;
           render(true);
         });

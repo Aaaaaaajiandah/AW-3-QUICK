@@ -1,0 +1,202 @@
+package aw3
+
+import java.text.Collator
+import java.util.Locale
+import ujson.{Arr, Null, Obj, Value}
+
+final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
+final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
+    completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player]):
+  def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
+  def day: Int = math.min(completedDays + 1, durationDays)
+  def ownership: Map[String, Player] = players.iterator.flatMap(player =>
+    player.state.territories.iterator.collect { case (id, territory) if territory.owned => id -> player }).toMap
+
+final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long):
+  db.schema("""
+    CREATE TABLE IF NOT EXISTS rounds (id INTEGER PRIMARY KEY, state TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS round_actions (
+      id INTEGER PRIMARY KEY, round_id INTEGER NOT NULL REFERENCES rounds(id), action TEXT NOT NULL, actor TEXT NOT NULL, at INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS round_requests (
+      round_id INTEGER NOT NULL REFERENCES rounds(id), account_id INTEGER NOT NULL REFERENCES accounts(id),
+      request_id TEXT NOT NULL, command TEXT NOT NULL, PRIMARY KEY (round_id, account_id, request_id)
+    );
+  """)
+
+  db.transaction { if db.one("SELECT id FROM rounds LIMIT 1")(_.getLong(1)).isEmpty then createLobby() }
+
+  private def encode(round: Round): Obj = Obj(
+    "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase, "dayMs" -> jsonNumber(round.dayMs),
+    "durationDays" -> round.durationDays, "completedDays" -> round.completedDays, "activeMs" -> jsonNumber(round.activeMs),
+    "runningSince" -> round.runningSince.fold[Value](Null)(jsonNumber), "nextOrderId" -> jsonNumber(round.nextOrderId),
+    "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
+      "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
+  )
+
+  private def createLobby(): Round =
+    val round = Round(0, "world", 0, "lobby", defaultDayMs, 30, 0, 0, None, 1, Vector.empty)
+    db.update("INSERT INTO rounds (state) VALUES (?)", ujson.write(encode(round)))
+    round.copy(id = db.one("SELECT last_insert_rowid()")(_.getLong(1)).get)
+
+  private def current(): Round =
+    val (id, raw) = db.one("SELECT id,state FROM rounds ORDER BY id DESC LIMIT 1")(row => row.getLong(1) -> row.getString(2)).get
+    val json = ujson.read(raw).obj
+    val phase = json("phase").str
+    val map = json.get("map").fold {
+      if phase == "lobby" && db.one("SELECT 1 FROM reservations LIMIT 1")(_.getInt(1)).isEmpty then "world" else "asia-pacific"
+    }(_.str)
+    val players = json("players").arr.toVector.map { row =>
+      Player(row("accountId").num.toLong, row("displayName").str, row("country").str, MatchState.decode(row("match"), map))
+    }
+    Round(id, map, json("revision").num.toLong, phase, json("dayMs").num.toLong, json("durationDays").num.toInt,
+      json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
+      json("nextOrderId").num.toLong, players)
+
+  private def save(round: Round): Unit =
+    db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
+
+  private def record(round: Round, action: String, actor: String, at: Long): Unit =
+    db.update("INSERT INTO round_actions (round_id,action,actor,at) VALUES (?,?,?,?)", round.id, action, actor, at)
+
+  private def ended(round: Round, at: Long): Round = round.copy(phase = "ended", runningSince = None, activeMs = round.elapsed(at),
+    players = round.players.map(player => player.copy(state = player.state.copy(orders = Vector.empty))))
+
+  def tick(at: Long = now()): Boolean =
+    val due = db.one("""SELECT json_extract(state,'$.phase'), json_extract(state,'$.activeMs'), json_extract(state,'$.runningSince'),
+      json_extract(state,'$.completedDays'), json_extract(state,'$.dayMs') FROM rounds ORDER BY id DESC LIMIT 1""") { row =>
+      row.getString(1) == "running" && row.getLong(2) + math.max(0L, at - row.getLong(3)) >= (row.getLong(4) + 1) * row.getLong(5)
+    }.contains(true)
+    if !due then false
+    else db.transaction {
+      val round = current()
+      val days = (round.elapsed(at) / round.dayMs).toInt
+      if round.phase != "running" || days <= round.completedDays then false
+      else
+        val settled = (round.completedDays until days).foldLeft(round)((state, _) => new DayOrders(state, game).resolve())
+        if days == settled.durationDays then
+          save(ended(settled, at))
+          record(settled, "time-limit", "Round clock", at)
+        else save(settled)
+        true
+    }
+
+  def reserve(account: Account, expected: Long, country: Option[String]): Unit = db.transaction {
+    val round = current()
+    if round.id != expected || round.phase != "lobby" then throw RequestError(409, "This lobby is closed to reservations.")
+    country match
+      case Some(id) =>
+        if !game.data.hasCountry(round.map, id) then throw RequestError(400, "Choose a country on the current lobby map.")
+        if db.one("SELECT account_id FROM reservations WHERE country = ?", id)(_.getLong(1)).exists(_ != account.id) then
+          throw RequestError(409, "Another player has reserved this country.")
+        db.update("""INSERT INTO reservations (country,account_id) VALUES (?,?)
+          ON CONFLICT (account_id) DO UPDATE SET country = excluded.country""", id, account.id)
+      case None => db.update("DELETE FROM reservations WHERE account_id = ?", account.id)
+    save(round)
+  }
+
+  private def standings(round: Round): Arr =
+    val collator = Collator.getInstance(Locale.ENGLISH)
+    val scores = round.players.map(player => (player.displayName, player.state.territories.valuesIterator.count(_.owned), player.state.treasury))
+      .sortWith { (a, b) =>
+        if a._2 != b._2 then a._2 > b._2 else if a._3 != b._3 then a._3 > b._3 else collator.compare(a._1, b._1) < 0
+      }
+    var rank = 0
+    Arr.from(scores.zipWithIndex.map { (score, index) =>
+      if index == 0 || (scores(index - 1)._2, scores(index - 1)._3) != (score._2, score._3) then rank = index + 1
+      Obj("rank" -> rank, "displayName" -> score._1, "countries" -> score._2, "treasury" -> jsonNumber(score._3))
+    })
+
+  def lobby(account: Account): Obj =
+    val round = current()
+    val seats = db.rows("""SELECT r.account_id,r.country,a.display_name FROM reservations r JOIN accounts a
+      ON a.id = r.account_id ORDER BY r.country""")(row => (row.getLong(1), row.getString(2), row.getString(3)))
+    val audit = if !account.canManage then Arr() else Arr.from(db.rows(
+      "SELECT action,actor,at FROM round_actions WHERE round_id = ? ORDER BY id DESC LIMIT 30", round.id) { row =>
+      Obj("action" -> row.getString(1), "actor" -> row.getString(2), "at" -> jsonNumber(row.getLong(3)))
+    })
+    Obj(
+      "yourCountry" -> seats.find(_._1 == account.id).fold[Value](Null)(seat => ujson.Str(seat._2)),
+      "reservations" -> Arr.from(seats.map((_, country, name) => Obj("country" -> country, "displayName" -> name))),
+      "round" -> Obj(
+        "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
+        "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
+        "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
+        "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
+        "standings" -> (if round.phase == "ended" then standings(round) else Arr()), "audit" -> audit
+      )
+    )
+
+  private def checkRound(round: Round, expected: Long): Unit =
+    if round.id != expected then throw RequestError(409, "This round has changed. Refresh and try again.")
+
+  def manage(account: Account, expected: Long, action: String, duration: Int, map: String): Unit =
+    val at = now()
+    tick(at)
+    db.transaction {
+      val role = db.one("SELECT role FROM accounts WHERE id = ?", account.id)(_.getString(1))
+      if !role.exists(value => value == "owner" || value == "admin") then
+        throw RequestError(403, "An owner or admin must manage this round.")
+      val round = current()
+      checkRound(round, expected)
+      val updated = action match
+        case "map" =>
+          if round.phase != "lobby" then throw RequestError(409, "Choose a map while the lobby is open.")
+          if db.rows("SELECT country FROM reservations")(_.getString(1)).exists(id => !game.data.hasCountry(map, id)) then
+            throw RequestError(409, "Release reservations outside the new map before changing maps.")
+          round.copy(map = map)
+        case "start" =>
+          if round.phase != "lobby" then throw RequestError(409, "Only an open lobby can start.")
+          val players = db.rows("""SELECT a.id,a.display_name,r.country FROM reservations r JOIN accounts a
+            ON a.id = r.account_id ORDER BY a.id""") { row =>
+            val country = row.getString(3)
+            Player(row.getLong(1), row.getString(2), country, game.start(country, round.map))
+          }
+          if players.isEmpty then throw RequestError(409, "Reserve at least one country before starting.")
+          round.copy(phase = "running", dayMs = defaultDayMs, durationDays = duration, runningSince = Some(at), players = players)
+        case "pause" =>
+          if round.phase != "running" then throw RequestError(409, "Only a running round can pause.")
+          round.copy(phase = "paused", activeMs = round.elapsed(at), runningSince = None)
+        case "resume" =>
+          if round.phase != "paused" then throw RequestError(409, "Only a paused round can resume.")
+          round.copy(phase = "running", runningSince = Some(at))
+        case "end" =>
+          if round.phase != "paused" && round.phase != "running" then throw RequestError(409, "Only an active round can end.")
+          if !account.fresh(at) then throw RequestError(403, "Request a fresh sign-in link before ending the round.")
+          ended(round, at)
+        case "new" =>
+          if round.phase != "ended" then throw RequestError(409, "End the current round before opening a new lobby.")
+          db.update("DELETE FROM reservations")
+          createLobby()
+        case _ => throw RequestError(400, "Choose a round control.")
+      if updated != round then
+        save(updated)
+        record(updated, action, account.displayName, at)
+    }
+
+  def play(account: Account, expected: Long, requestId: String, command: Obj): Unit =
+    tick()
+    db.transaction {
+      val round = current()
+      checkRound(round, expected)
+      val prior = db.one("SELECT command FROM round_requests WHERE round_id = ? AND account_id = ? AND request_id = ?",
+        round.id, account.id, requestId)(_.getString(1))
+      prior match
+        case Some(raw) => if ujson.read(raw) != command then throw RequestError(409, "This request ID already belongs to another action.")
+        case None =>
+          if round.phase != "running" then throw RequestError(409, "Orders and purchases require a running round.")
+          val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
+          val (state, nextOrder) = command("type").str match
+            case "purchase" => (game.purchase(player.state, command("country").str, command("item").str), round.nextOrderId)
+            case "cancel" => (game.cancel(player.state, command("order").num.toLong), round.nextOrderId)
+            case action @ ("move" | "attack" | "defend") =>
+              val origin = command("from").str
+              val destination = if action == "defend" then origin else command("to").str
+              val rival = round.ownership.get(destination).exists(_.accountId != account.id)
+              if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
+              if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
+              (game.queue(player.state, Order(round.nextOrderId, origin, destination, command("army").str, action)), round.nextOrderId + 1)
+          db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
+            round.id, account.id, requestId, ujson.write(command))
+          save(round.copy(nextOrderId = nextOrder, players = round.players.map(p => if p.accountId == account.id then p.copy(state = state) else p)))
+    }

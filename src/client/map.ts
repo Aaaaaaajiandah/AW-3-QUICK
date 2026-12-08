@@ -56,7 +56,7 @@ export class GameMap {
   private readonly overview: Geometry[];
   private detail: Geometry[] | null = null;
   private shown: Geometry[] | null = null;
-  private state: { selection: CountryId | null; match: Match | null; origin: CountryId | null; rivals?: ReadonlySet<CountryId> } | null = null;
+  private state: { selection: CountryId | null; match: Match | null; origin: CountryId | null; rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId> } | null = null;
 
   constructor(svg: SVGSVGElement, geometry: Geometry[], map: MapId) {
     this.svg = svg;
@@ -100,7 +100,7 @@ export class GameMap {
     this.svg.querySelector('.map-background')!.innerHTML = background.join('');
     this.svg.querySelector('.map-land')!.innerHTML = playable.join('');
     this.svg.querySelector('.map-disputes')!.innerHTML = disputes.join('');
-    if (this.state) this.update(this.state.selection, this.state.match, this.state.origin, this.state.rivals);
+    if (this.state) this.update(this.state.selection, this.state.match, this.state.origin, this.state.rivals, this.state.targets);
   }
 
   setZoom(zoomed: boolean, selection: CountryId) {
@@ -133,10 +133,10 @@ export class GameMap {
     this.svg.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
   }
 
-  update(selection: CountryId | null, match: Match | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>) {
-    this.state = { selection, match, origin, rivals };
+  update(selection: CountryId | null, match: Match | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>) {
+    this.state = { selection, match, origin, rivals, targets };
     const routeOrigin = origin ?? selection;
-    const connections = routeOrigin ? neighbors(routeOrigin, this.map) : [];
+    const connections = routeOrigin ? neighbors(routeOrigin, this.map).filter(link => !targets || targets.has(link.id)) : [];
     for (const element of this.svg.querySelectorAll<SVGElement>('[data-map-id]')) {
       const id = element.dataset.mapId as CountryId;
       element.classList.toggle('selected', id === selection);
@@ -150,7 +150,7 @@ export class GameMap {
     }
 
     const routes = routeOrigin ? connections.map(({ id, kind }) => ({ from: routeOrigin, to: id, kind })) : [];
-    const pendingRoutes = match?.orders.map(({ from, to }) => ({
+    const pendingRoutes = match?.orders.filter(order => order.action !== 'defend').map(({ from, to }) => ({
       from, to, kind: neighbors(from, this.map).find(link => link.id === to)?.kind ?? 'land', queued: true,
     })) ?? [];
     this.svg.querySelector('.map-routes')!.innerHTML = [...routes, ...pendingRoutes].map(route => routeLine(this.map, route)).join('');

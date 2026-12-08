@@ -2,6 +2,8 @@ import { cp, glob, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { stripTypeScriptTypes } from 'node:module';
 import { dirname, extname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { mapCountries, mapNames, neighbors } from '../src/game/board.ts';
+import { catalog, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
@@ -11,6 +13,14 @@ await Promise.all([
   cp(join(root, 'index.html'), join(output, 'index.html')),
   cp(join(root, 'public'), join(output, 'public'), { recursive: true }),
 ]);
+
+const maps = Object.fromEntries(Object.keys(mapNames).map(map => [map, Object.fromEntries(
+  mapCountries(map).map(({ id }) => [id, neighbors(id, map).map(link => link.id)]),
+)]));
+const countries = Object.fromEntries(mapCountries('world').map(({ id, name }) => [id, name]));
+await writeFile(join(output, 'game-data.json'), JSON.stringify({
+  maps, countries, catalog, groundStats, defendBonus, dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
+}));
 
 for await (const source of glob('src/**/*.{ts,css}', { cwd: root })) {
   const isScript = extname(source) === '.ts';

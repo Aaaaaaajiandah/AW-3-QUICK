@@ -1,21 +1,7 @@
-import { fileURLToPath } from 'node:url';
-import { AccountStore, schoolEmail } from '../server/accounts.ts';
+import { runScala } from './scala.mjs';
 
-try {
-  const email = schoolEmail(process.argv[2]);
-  const database = process.env.AW3_DATABASE || fileURLToPath(new URL('../.aw3/playtest.sqlite', import.meta.url));
-  const store = new AccountStore(database);
-  try {
-    const link = store.latestMail(email);
-    if (link) console.log(link);
-    else {
-      console.error('No unused verification link in the local inbox for that address.');
-      process.exitCode = 1;
-    }
-  } finally {
-    store.close();
-  }
-} catch (error) {
-  console.error(error.message);
+const email = process.argv[2];
+if (!email) {
+  console.error('Enter a school email.');
   process.exitCode = 1;
-}
+} else await runScala('run', { AW3_INBOX_ADDRESS: email });

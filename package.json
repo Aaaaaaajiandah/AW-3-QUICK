@@ -8,10 +8,11 @@
   },
   "scripts": {
     "dev": "node scripts/serve.mjs",
-    "inbox": "node --disable-warning=ExperimentalWarning scripts/inbox.mjs",
+    "inbox": "node scripts/inbox.mjs",
     "build": "node scripts/build.mjs",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --test"
+    "test": "node --disable-warning=ExperimentalWarning --test",
+    "test:backend": "node scripts/check-backend.mjs"
   },
   "devDependencies": {
     "@types/node": "24.10.1",

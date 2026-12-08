@@ -11,8 +11,14 @@ export const catalog = {
 
 export type ItemId = keyof typeof catalog;
 export type ArmyKind = Exclude<ItemId, 'industry'>;
+export const groundStats = {
+  soldiers: { attack: 2, defense: 1 },
+  tanks: { attack: 3, defense: 2 },
+} satisfies Record<ArmyKind, { attack: number; defense: number }>;
+export const defendBonus = 1;
+export type ArmyOrderAction = 'move' | 'attack' | 'defend';
 export type Territory = { owned: boolean; soldiers: number; tanks: number; industry: boolean };
-export type Order = { id: number; from: CountryId; to: CountryId; army: ArmyKind };
+export type Order = { id: number; from: CountryId; to: CountryId; army: ArmyKind; action?: ArmyOrderAction };
 export type GameEvent = { day: number; title: string; detail: string };
 export type Match = {
   version: 1;

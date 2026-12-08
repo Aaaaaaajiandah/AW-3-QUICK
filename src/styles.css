@@ -193,6 +193,11 @@ svg { display: block; }
   background: var(--color-panel);
 }
 .account-card h2 { font-size: 1.12rem; font-weight: 650; }
+.admin-access-grid .log-row { align-items: center; }
+.admin-access-grid .log-row div { min-width: 0; overflow-wrap: anywhere; }
+.admin-access-grid .log-row > span { white-space: normal; text-align: right; }
+.admin-section-heading { margin-top: 16px; }
+#admin-invite .account-detail { margin-top: 4px; }
 .account-form { display: grid; gap: 16px; margin-block: 16px; }
 .account-form label { display: grid; gap: 8px; min-width: 0; color: var(--color-muted); font-size: .9rem; }
 .account-form input, .account-form select {

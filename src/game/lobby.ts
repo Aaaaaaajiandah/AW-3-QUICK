@@ -3,11 +3,22 @@ import type { Match } from './rules.ts';
 
 export type IntroState = 'pending' | 'completed' | 'skipped';
 export type AccountRole = 'player' | 'admin' | 'owner';
-export type AccountSession = {
+export type AccountAccess = {
+  role: AccountRole;
+  adminInvite: boolean;
+  freshAuth: boolean;
+};
+export type AccountSession = AccountAccess & {
   displayName: string;
   email: string;
   intro: IntroState;
-  role: AccountRole;
+};
+
+export type AdminAction = 'invite' | 'cancel' | 'revoke' | 'accept';
+export type AdminAccess = {
+  admins: { email: string; displayName: string }[];
+  invitations: { email: string; expires: number }[];
+  history: { action: AdminAction | 'owner'; actor: string; email: string; at: number }[];
 };
 
 export type RoundPhase = 'lobby' | 'running' | 'paused' | 'ended';

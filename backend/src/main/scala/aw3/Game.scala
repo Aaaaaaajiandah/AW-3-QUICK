@@ -1,0 +1,124 @@
+package aw3
+
+import java.nio.file.{Files, Path}
+import ujson.{Arr, Num, Obj, Value}
+
+// Keep whole-number fields compatible with the TypeScript client and existing SQLite snapshots.
+private[aw3] def jsonNumber(value: Long): Num = Num(value.toDouble)
+
+final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: Boolean):
+  def armies(army: String): Int = if army == "soldiers" then soldiers else tanks
+  def change(army: String, amount: Int): Territory =
+    if army == "soldiers" then copy(soldiers = soldiers + amount) else copy(tanks = tanks + amount)
+
+final case class Order(id: Long, from: String, to: String, army: String, action: String = "move")
+final case class GameEvent(day: Int, title: String, detail: String)
+final case class MatchState(version: Int, map: String, day: Int, treasury: Long, territories: Map[String, Territory],
+    orders: Vector[Order], nextOrderId: Long, events: Vector[GameEvent])
+
+object MatchState:
+  def decode(value: Value, map: String): MatchState =
+    val territories = value("territories").obj.iterator.map { (id, territory) =>
+      id -> Territory(territory("owned").bool, territory("soldiers").num.toInt, territory("tanks").num.toInt, territory("industry").bool)
+    }.toMap
+    val orders = value("orders").arr.iterator.map(order =>
+      Order(order("id").num.toLong, order("from").str, order("to").str, order("army").str,
+        order.obj.get("action").fold("move")(_.str))).toVector
+    val events = value("events").arr.iterator.map(event =>
+      GameEvent(event("day").num.toInt, event("title").str, event("detail").str)).toVector
+    MatchState(value("version").num.toInt, value.obj.get("map").fold(map)(_.str), value("day").num.toInt,
+      value("treasury").num.toLong, territories, orders, value("nextOrderId").num.toLong, events)
+
+  def encode(state: MatchState): Obj = Obj(
+    "version" -> state.version, "map" -> state.map, "day" -> state.day, "treasury" -> jsonNumber(state.treasury),
+    "territories" -> Obj.from(state.territories.iterator.map((id, territory) => id -> Obj("owned" -> territory.owned,
+      "soldiers" -> territory.soldiers, "tanks" -> territory.tanks, "industry" -> territory.industry))),
+    "orders" -> Arr.from(state.orders.map(order => Obj("id" -> jsonNumber(order.id), "from" -> order.from, "to" -> order.to,
+      "army" -> order.army, "action" -> order.action))),
+    "nextOrderId" -> jsonNumber(state.nextOrderId),
+    "events" -> Arr.from(state.events.map(event => Obj("day" -> event.day, "title" -> event.title, "detail" -> event.detail)))
+  )
+
+final case class ShopItem(name: String, price: Long)
+final case class GroundStats(attack: Int, defense: Int)
+final case class GameData(maps: Map[String, Map[String, Set[String]]], countries: Map[String, String], catalog: Map[String, ShopItem],
+    openingTreasury: Long, dailyIncome: Long, groundStats: Map[String, GroundStats], defendBonus: Int):
+  def hasCountry(map: String, id: String): Boolean = maps.get(map).exists(_.contains(id))
+  def label(id: String): String = countries(id)
+
+object GameData:
+  def load(path: Path): GameData =
+    val data = ujson.read(Files.readString(path))
+    val maps = data("maps").obj.iterator.map { (map, entries) =>
+      map -> entries.obj.iterator.map((id, links) => id -> links.arr.iterator.map(_.str).toSet).toMap
+    }.toMap
+    val countries = data("countries").obj.iterator.map((id, name) => id -> name.str).toMap
+    val catalog = data("catalog").obj.iterator.map((id, item) => id -> ShopItem(item("name").str, item("price").num.toLong)).toMap
+    val ground = data("groundStats").obj.iterator.map((id, stats) => id -> GroundStats(stats("attack").num.toInt, stats("defense").num.toInt)).toMap
+    GameData(maps, countries, catalog, data("openingTreasury").num.toLong, data("dailyIncome").num.toLong,
+      ground, data("defendBonus").num.toInt)
+
+final class Game(val data: GameData):
+  def start(home: String, map: String): MatchState =
+    val mapCountries = data.maps(map)
+    if !mapCountries.contains(home) then throw RequestError(409, "Choose an available starting country.")
+    val territories = mapCountries.keysIterator.map { country =>
+      country -> Territory(country == home, if country == home then 1 else 0, 0, false)
+    }.toMap
+    MatchState(1, map, 1, data.openingTreasury, territories, Vector.empty, 1,
+      Vector(GameEvent(1, s"Command established in ${data.label(home)}", s"Received ${Game.money(data.openingTreasury)} and one Soldiers army.")))
+
+  def purchase(state: MatchState, country: String, item: String): MatchState =
+    val territory = state.territories.get(country).filter(_.owned).getOrElse(throw RequestError(409, "Select a country you control."))
+    val product = data.catalog(item)
+    if item == "industry" && territory.industry then throw RequestError(409, "This country already has a complex.")
+    if product.price > state.treasury then throw RequestError(409, "Insufficient funds.")
+    val updated = if item == "industry" then territory.copy(industry = true) else territory.change(item, 1)
+    state.copy(treasury = state.treasury - product.price, territories = state.territories.updated(country, updated),
+      events = GameEvent(state.day, s"${product.name} purchased", s"Placed in ${data.label(country)}.") +: state.events)
+
+  def queue(state: MatchState, order: Order): MatchState =
+    val reserved = state.orders.count(existing => existing.from == order.from && existing.army == order.army)
+    if !state.territories.get(order.from).exists(territory => territory.owned && territory.armies(order.army) > reserved) then
+      throw RequestError(409, "There is no available army in this country.")
+    if order.action != "defend" && !data.maps(state.map).get(order.from).exists(_.contains(order.to)) then
+      throw RequestError(409, "Choose a linked destination.")
+    val (title, detail) = order.action match
+      case "defend" => ("Defense order queued", s"${data.catalog(order.army).name} will defend ${data.label(order.from)}.")
+      case "attack" => ("Attack order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case _ => ("Movement order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
+    state.copy(orders = state.orders :+ order, nextOrderId = order.id + 1, events = GameEvent(
+      state.day, title, detail) +: state.events)
+
+  def cancel(state: MatchState, id: Long): MatchState =
+    val order = state.orders.find(_.id == id).getOrElse(throw RequestError(409, "This order is no longer queued."))
+    val (title, detail) = order.action match
+      case "attack" => ("Attack order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "defend" => ("Defense order canceled", data.label(order.from))
+      case _ => ("Movement order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
+    state.copy(orders = state.orders.filterNot(_.id == id), events = GameEvent(
+      state.day, title, detail) +: state.events)
+
+  def move(state: MatchState, order: Order, day: Int, blocked: Boolean): MatchState =
+    val origin = state.territories(order.from)
+    val destination = state.territories(order.to)
+    val title = if blocked then s"Movement to ${data.label(order.to)} blocked"
+      else if destination.owned then s"Army arrived in ${data.label(order.to)}" else s"${data.label(order.to)} joined your command"
+    val detail = if blocked then s"Your army stayed in ${data.label(order.from)}."
+      else s"${data.catalog(order.army).name} moved from ${data.label(order.from)}."
+    val territories = if blocked then state.territories else state.territories ++ Map(
+      order.from -> origin.change(order.army, -1), order.to -> destination.change(order.army, 1).copy(owned = true))
+    state.copy(territories = territories, events = GameEvent(day, title, detail) +: state.events)
+
+  def pay(state: MatchState, day: Int): MatchState =
+    val income = state.territories.valuesIterator.filter(_.owned).map(territory =>
+      if territory.industry then data.dailyIncome * 2 else data.dailyIncome).sum
+    state.copy(day = day, treasury = state.treasury + income, orders = Vector.empty,
+      events = GameEvent(day, "Daily income received", s"${Game.money(income)} added to your treasury.") +: state.events)
+
+object Game:
+  def money(amount: Long): String =
+    def scaled(divisor: Long, suffix: String) = "$" + (BigDecimal(amount) / BigDecimal(divisor)).bigDecimal.stripTrailingZeros.toPlainString + suffix
+    if amount >= 1_000_000_000L then scaled(1_000_000_000L, "B")
+    else if amount >= 1_000_000L then scaled(1_000_000L, "M")
+    else "$" + amount

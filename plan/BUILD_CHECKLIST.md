@@ -5,7 +5,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 ## Contents
 
 - [Stage 0 — Approve scope and prototype](#stage-0--approve-scope-and-prototype)
-- [Stage 1 — Set up TypeScript and accounts](#stage-1--set-up-typescript-and-accounts)
+- [Stage 1 — Set up the client, server, and accounts](#stage-1--set-up-the-client-server-and-accounts)
 - [Stage 2 — Build the world and map picker](#stage-2--build-the-world-and-map-picker)
 - [Stage 3 — Add admin and round controls](#stage-3--add-admin-and-round-controls)
 - [Stage 4 — Build the economy and regular gameplay](#stage-4--build-the-economy-and-regular-gameplay)
@@ -27,7 +27,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Prototype available.** The [local playtest](../README.md) covers country selection on a regional 2D map, including the Singapore marker, as well as movement links, a starter shop, and daily income. It supports two zoom levels and uses manual day advancement.
 
-## Stage 1 — Set up TypeScript and accounts
+## Stage 1 — Set up the client, server, and accounts
 
 - [x] Set up the browser client, shared game types and server code. Make type checking, tests, and production build scripts runnable from a clean checkout.
 - [x] Define persisted accounts, verification, sessions and roles. Configure a development mail inbox and keep deployment mail secrets on the server.
@@ -57,17 +57,17 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 ## Stage 3 — Add admin and round controls
 
-- [ ] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
-- [ ] Enforce admin and owner permissions on the server, require fresh authentication on sensitive controls and add an auditable record of changes.
+- [x] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
+- [x] Enforce admin and owner permissions on the server, require fresh authentication on sensitive controls and add an auditable record of changes.
 - [x] Build Lobby, Running, Paused and Ended states. Add Start, Stop / Pause, Resume and End Round actions with clear labels and current status feedback.
 - [ ] Surface open country reservations, active time, player count, game version and final standings.
-- [ ] Lock starting seats when a round starts. Select the map and match duration during setup. Allow a new lobby after the prior round ends.
+- [x] Lock starting seats when a round starts. Select the map and match duration during setup. Allow a new lobby after the prior round ends.
 - [x] Persist and restore state after refresh or a server restart. Make concurrent admin actions resolve in server order and reject invalid transitions.
 - [ ] Verify that pausing freezes day payout timers, movement, cooldowns, charge windows and pending impacts. Resume with the same remaining times.
 
 **Exit check.** An owner can add an admin by verified school email. That admin can start, stop, resume and end the match. A player account and a revoked admin cannot use those controls.
 
-**Local round playtest.** A verified configured owner can manage a World or Asia Pacific round and inspect its audit log. Tests cover locked reservations, a clock that retains paused time through a restart, manual and scheduled endings, fresh sign-in for manual ending, and a clean next lobby. Admin invitations and revocation remain open.
+**Local round playtest.** A verified configured owner can manage a World or Asia Pacific round and invite an admin by school email. The recipient verifies that address and accepts from the lobby. Tests cover canceled and expired invitations, fresh sign-in for sensitive actions, delegated round controls, immediate revocation, and an owner-only access log. Round tests cover locked reservations, paused time through restart, manual and scheduled endings, and a clean next lobby.
 
 ## Stage 4 — Build the economy and regular gameplay
 
@@ -81,7 +81,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
 
-**Starter gameplay available.** A running Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, canceled orders, and daily income resolve on the server. The first queued claim at a day boundary wins and later attempts stay in their original country. The full shop, combat, fog of war, and production ledger remain open.
+**Ground gameplay available.** A running World or Asia Pacific round starts each reserved seat with $5B and one Soldiers army. Shared purchases, linked moves, neutral claims, ground attacks, and defenses resolve on the Scala server. The country panel shows legal destinations and unit stats. Tests cover guarded ties, capture and Industrial Complex transfer before the payout, paused combat orders, and later orders canceled when their army is lost. The full shop, naval and air combat, fog of war, and production ledger remain open.
 
 ## Stage 5 — Add rich items and late-game rules
 
@@ -122,7 +122,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 ## Stage 8 — Export, playtest and launch
 
-- [ ] Generate the deployable browser export and deploy the TypeScript server, datastore and static assets to staging with HTTPS and a functioning verification mail sender.
+- [ ] Generate the deployable TypeScript browser export and deploy the Scala server, datastore and static assets to staging with HTTPS and a functioning verification mail sender.
 - [ ] Run the school-account registration, admin invitation, map selection, daily income, normal orders, 3D commands and special-cutscene flows end to end on representative browsers.
 - [ ] Run a multi-player pilot with 2D-only and 3D devices. Measure startup, targeting clarity, disconnect recovery, income pace and performance with a populated World map.
 - [ ] Check keyboard navigation, captions and motion settings. Verify staging targets for load time, frame rate and usable 2D fallback on the reference device.
