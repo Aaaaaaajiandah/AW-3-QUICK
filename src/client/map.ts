@@ -56,7 +56,8 @@ export class GameMap {
   private readonly overview: Geometry[];
   private detail: Geometry[] | null = null;
   private shown: Geometry[] | null = null;
-  private state: { selection: CountryId | null; match: Match<string> | null; origin: CountryId | null; rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId> } | null = null;
+  private state: { selection: CountryId | null; match: Match<string> | null; origin: CountryId | null;
+    rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId>; ruined?: ReadonlySet<CountryId> } | null = null;
 
   constructor(svg: SVGSVGElement, geometry: Geometry[], map: MapId) {
     this.svg = svg;
@@ -100,7 +101,7 @@ export class GameMap {
     this.svg.querySelector('.map-background')!.innerHTML = background.join('');
     this.svg.querySelector('.map-land')!.innerHTML = playable.join('');
     this.svg.querySelector('.map-disputes')!.innerHTML = disputes.join('');
-    if (this.state) this.update(this.state.selection, this.state.match, this.state.origin, this.state.rivals, this.state.targets);
+    if (this.state) this.update(this.state.selection, this.state.match, this.state.origin, this.state.rivals, this.state.targets, this.state.ruined);
   }
 
   setZoom(zoomed: boolean, selection: CountryId) {
@@ -133,8 +134,9 @@ export class GameMap {
     this.svg.setAttribute('viewBox', `${left} ${top} ${width} ${height}`);
   }
 
-  update(selection: CountryId | null, match: Match<string> | null, origin: CountryId | null, rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>) {
-    this.state = { selection, match, origin, rivals, targets };
+  update(selection: CountryId | null, match: Match<string> | null, origin: CountryId | null,
+    rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>, ruined?: ReadonlySet<CountryId>) {
+    this.state = { selection, match, origin, rivals, targets, ruined };
     const routeOrigin = origin ?? selection;
     const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];
     const connections = targets ? [...targets].map(id => adjacent.find(link => link.id === id) ?? { id, kind: 'land' as const }) : adjacent;
@@ -143,9 +145,11 @@ export class GameMap {
       element.classList.toggle('selected', id === selection);
       element.classList.toggle('owned', match?.territories[id]?.owned ?? false);
       element.classList.toggle('rival', rivals?.has(id) ?? false);
+      element.classList.toggle('ruined', ruined?.has(id) ?? false);
       element.classList.toggle('destination', origin !== null && connections.some(link => link.id === id));
       if (element.getAttribute('role') === 'button') {
         element.setAttribute('aria-pressed', String(id === selection));
+        if (ruined) element.setAttribute('aria-label', mapCountry(this.map, id).name + (ruined.has(id) ? ', ruined' : ''));
         if (this.map === 'world') element.setAttribute('tabindex', id === selection || element.classList.contains('place-marker') ? '0' : '-1');
       }
     }

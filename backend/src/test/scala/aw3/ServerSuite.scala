@@ -387,7 +387,6 @@ final class ServerSuite extends FunSuite:
       assertEquals(view("treasuryHistory")(0)("amount").num.toLong, -3_000_000_000L)
       assertEquals(view("treasuryHistory").arr.size, 2)
       status(409)(rounds.play(owner, 1, "foreign-airfield", purchase("THA", "fighter")))
-      status(409)(rounds.play(owner, 1, "early-inventory", purchase("SGP", "nuke")))
       status(409)(rounds.play(owner, 1, "out-of-range", order("support", "SGP", "GBR", "ac130")))
       rounds.play(owner, 1, "claim-malaysia", order("move", "SGP", "MYS", "soldiers"))
       time += 60_000
@@ -538,5 +537,108 @@ final class ServerSuite extends FunSuite:
       assertEquals(captured("match")("fleet")("IDN")("battleship").num.toInt, 1)
       assert(captured("match")("events").arr.exists(_("title").str == "Battleship supported the attack on Indonesia"))
       assertEquals(rounds.lobby(rival)("round")("match")("fleet")("IDN")("submarines").num.toInt, 1)
+    }
+  }
+
+  test("inventory purchase, confirmed order, pause, restart and impact commit once") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 80_000_000_000L))
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      val other = accounts.session(Some(verified(accounts, "other@bsd48.org", "Other"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.reserve(other, 1, Some("THA"))
+      rounds.manage(owner, 1, "start", 30, "")
+      val buy = Obj("type" -> "purchase", "item" -> "nuke")
+      val strike = Obj("type" -> "strike", "to" -> "MYS")
+      status(409)(rounds.play(owner, 1, "no-inventory", strike))
+      rounds.play(owner, 1, "buy-one", buy)
+      rounds.play(owner, 1, "buy-one", buy)
+      status(409)(rounds.play(owner, 1, "cannot-afford-second", buy))
+      for item <- Vector("industry", "aaa", "fighter", "submarines") do
+        rounds.play(rival, 1, s"place-$item", Obj("type" -> "purchase", "item" -> item, "country" -> "MYS"))
+      val balanceBefore = rounds.lobby(rival)("round")("match")("treasury")
+      val ready = rounds.lobby(owner)("round")
+      assertEquals(ready("match")("inventory")("nuke").num.toInt, 1)
+      assertEquals(ready("treasuryHistory")(0)("description").str, "Another nuke · Inventory")
+      assertEquals(ready("treasuryHistory")(0)("amount").num.toLong, -50_000_000_000L)
+      assertEquals(ready("treasuryHistory").arr.size, 2)
+      status(409)(rounds.play(owner, 1, "own-target", Obj("type" -> "strike", "to" -> "SGP")))
+      status(409)(rounds.play(owner, 1, "neutral-target", Obj("type" -> "strike", "to" -> "IDN")))
+      rounds.play(owner, 1, "queue-first", strike)
+      status(409)(rounds.play(owner, 1, "already-reserved", Obj("type" -> "strike", "to" -> "THA")))
+      val firstId = rounds.lobby(owner)("round")("match")("orders")(0)("id")
+      rounds.play(owner, 1, "release-reservation", Obj("type" -> "cancel", "order" -> firstId))
+      assertEquals(rounds.lobby(owner)("round")("match")("inventory")("nuke").num.toInt, 1)
+      rounds.play(owner, 1, "confirmed-strike", strike)
+      rounds.play(owner, 1, "confirmed-strike", strike)
+      rounds.play(owner, 1, "soon-invalid-coastal-attack", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 120_000
+      val reopened = new Rounds(db, game, now, 60_000)
+      assert(!reopened.tick())
+      val paused = reopened.lobby(owner)("round")
+      assertEquals(paused("match")("orders").arr.size, 2)
+      assertEquals(paused("match")("inventory")("nuke").num.toInt, 1)
+      assert(paused("ruined").arr.isEmpty)
+      reopened.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(reopened.tick())
+      assert(!reopened.tick())
+      reopened.play(owner, 1, "confirmed-strike", strike)
+      val result = new Rounds(db, game, now, 60_000).lobby(owner)("round")
+      assertEquals(result("ruined"), Arr("MYS"))
+      assert(!result("owners").obj.contains("MYS"))
+      assertEquals(result("match")("inventory")("nuke").num.toInt, 0)
+      assertEquals(result("match")("territories")("SGP")("soldiers").num.toInt, 1)
+      assertEquals(result("match")("events").arr.count(_("title").str == "Malaysia ruined"), 1)
+      assert(result("match")("events").arr.exists(_("title").str == "Order to Malaysia canceled"))
+      val defeated = reopened.lobby(rival)("round")
+      val malaysia = defeated("match")("territories")("MYS")
+      assertEquals(malaysia("soldiers").num.toInt, 0)
+      assert(!malaysia("industry").bool)
+      assert(!malaysia.obj.contains("airDefense"))
+      assert(!malaysia.obj.contains("aircraft"))
+      assertEquals(defeated("match")("fleet")("MYS")("submarines").num.toInt, 1)
+      assertEquals(defeated("match")("treasury"), balanceBefore)
+      assertEquals(defeated("treasuryHistory")(0)("amount").num.toInt, 0)
+      status(409)(reopened.play(owner, 1, "cannot-reclaim", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")))
+      reopened.play(rival, 1, "purchase-without-territory", buy)
+      assertEquals(reopened.lobby(rival)("round")("match")("inventory")("nuke").num.toInt, 1)
+    }
+  }
+
+  test("two players can queue the same target but only the first impact consumes its item") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data.copy(openingTreasury = 55_000_000_000L)), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      val other = accounts.session(Some(verified(accounts, "other@bsd48.org", "Other"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.reserve(other, 1, Some("THA"))
+      rounds.manage(owner, 1, "start", 30, "")
+      for buyer <- Vector(owner, other) do
+        rounds.play(buyer, 1, "buy-stock", Obj("type" -> "purchase", "item" -> "nuke"))
+        rounds.play(buyer, 1, "queue-impact", Obj("type" -> "strike", "to" -> "MYS"))
+      time += 60_000
+      assert(rounds.tick())
+      val released = rounds.lobby(other)("round")
+      assertEquals(released("match")("inventory")("nuke").num.toInt, 1)
+      assert(released("match")("orders").arr.isEmpty)
+      assert(released("match")("events").arr.exists(_("title").str == "Strike on Malaysia canceled"))
+      val settled = rounds.lobby(owner)("round")
+      assertEquals(settled("match")("inventory")("nuke").num.toInt, 0)
+      assertEquals(settled("ruined"), Arr("MYS"))
+      assertEquals(rounds.lobby(rival)("round")("match")("events").arr.count(_("title").str == "Malaysia ruined"), 1)
+      rounds.play(other, 1, "use-released-stock", Obj("type" -> "strike", "to" -> "SGP"))
     }
   }

@@ -6,6 +6,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val next = round.copy(completedDays = round.completedDays + 1)
   private val states = mutable.Map.from(round.players.map(player => player.accountId -> player.state))
   private val owners = mutable.Map.from(round.ownership.iterator.map((country, player) => country -> player.accountId))
+  private val ruined = mutable.Set.from(round.ruined)
   private val orders = round.players.flatMap(player => player.state.orders.map(order => player.accountId -> order)).sortBy(_._2.id)
   private val support = orders.collect { case (id, order) if order.action == "support" => (id, order) }
   private val supportByTarget = support.groupMap((id, order) => (id, order.to))(_._2)
@@ -39,6 +40,27 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     guards(key) = guarded
     available(key) = math.min(available.getOrElse(key, 0), remaining.armies(army) - guarded)
     setTerritory(id, country, remaining)
+
+  private def clearCountry(id: Long, country: String): Unit =
+    setTerritory(id, country, Territory(false, 0, 0, false))
+    kinds.foreach { army =>
+      guards.remove((id, country, army))
+      available.remove((id, country, army))
+    }
+
+  private def strike(attacker: Long, target: String): Unit =
+    val country = game.data.label(target)
+    owners.get(target).filter(_ != attacker) match
+      case Some(defender) if states(attacker).nukes > 0 =>
+        states(attacker) = states(attacker).copy(nukes = states(attacker).nukes - 1)
+        clearCountry(defender, target)
+        owners.remove(target)
+        ruined += target
+        val detail = "The country was removed from play along with its stationed units, structures, and income."
+        report(attacker, s"$country ruined", detail)
+        report(defender, s"$country ruined", detail)
+      case _ =>
+        report(attacker, s"Strike on $country canceled", "The country was no longer eligible. The item is available in inventory.")
 
   private def useArtillery(attacker: Long, target: String): Int =
     val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
@@ -115,11 +137,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       val moved = game.move(prior, order, next.day, blocked = false)
       states(attacker) = moved.copy(territories = moved.territories.updated(order.to, moved.territories(order.to).copy(industry = defending.industry)),
         events = prior.events)
-      setTerritory(defender, order.to, Territory(false, 0, 0, false))
-      kinds.foreach { army =>
-        guards.remove((defender, order.to, army))
-        available.remove((defender, order.to, army))
-      }
+      clearCountry(defender, order.to)
       owners(order.to) = attacker
       val industry = if defending.industry then " The Industrial Complex transferred with the country." else ""
       report(attacker, s"$target captured", s"$score Your $armyLabel army took control.$industry")
@@ -138,7 +156,9 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val key = (id, order.from, order.army)
     val armies = available.getOrElse(key, 0)
     val target = game.data.label(order.to)
-    if !owners.get(order.from).contains(id) || armies <= 0 then
+    if ruined.contains(order.to) then
+      report(id, s"Order to $target canceled", "The destination is ruined.")
+    else if !owners.get(order.from).contains(id) || armies <= 0 then
       report(id, s"Order to $target canceled", "The assigned army was unavailable when the order resolved.")
     else
       available(key) = armies - 1
@@ -157,6 +177,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       order.action match
         case "move" | "attack" => execute(id, order)
         case "sail" | "engage" => naval.execute(id, order)
+        case "strike" => strike(id, order.to)
         case _ => ()
     }
     support.foreach { (id, order) =>
@@ -164,4 +185,5 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         val kind = game.data.catalog(order.army).name
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
-    next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day))))
+    next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day))),
+      ruined = ruined.toSet)

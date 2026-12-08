@@ -71,9 +71,9 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 ## Stage 4 — Build the economy and regular gameplay
 
-- [ ] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
+- [x] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
 - [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
-- [ ] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
+- [x] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
 - [ ] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
 - [ ] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
 - [ ] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
@@ -89,7 +89,9 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Air playtest.** Starting seats serve as fixed airfields, including after capture. Fighter Jets can support an attack within two board links or intercept over their base. The AC-130 supports from up to three links away and rests one game day after a mission. Triple A guns protect their country from the first air support mission each day. Two browser sessions verified airfield placement, target previews, a supported capture, and the visible cooldown. Server tests cover separate interceptions and cooldown persistence.
 
-**Naval playtest.** Destroyers, Submarines, and Battleships deploy from owned ports. World has 86 port zones and Asia Pacific has 13. Two browser sessions verified purchase, sailing into rival waters, local submarine detection, and an engagement. Server tests cover landlocked deployment rejection, repeat purchases, canceled orders after ship loss, and Battleship support during a coastal capture. Ten normal shop items are playable. The one-use inventory flow and broader fog of war remain open.
+**Naval playtest.** Destroyers, Submarines, and Battleships deploy from owned ports. World has 86 port zones and Asia Pacific has 13. Two browser sessions verified purchase, sailing into rival waters, local submarine detection, and an engagement. Server tests cover landlocked deployment rejection, repeat purchases, canceled orders after ship loss, and Battleship support during a coastal capture.
+
+**Inventory playtest.** All 11 normal items are available at their planned prices. The **Your countries** picker tracks intact holdings. Two browser sessions verified the $50B inventory purchase, target preview and confirmation, one-use resolution, and the ruined map state with zero income after reload. The Scala server keeps the item reserved until the next running day boundary. A second order against a country ruined earlier in the same resolution returns its item to available inventory. Server tests cover retries, cancellation, pauses, restarts, blocked land orders, and offshore fleets staying in their sea zone. Shelter survival and Country Revive remain Stage 5 work.
 
 ## Stage 5 — Add rich items and late-game rules
 

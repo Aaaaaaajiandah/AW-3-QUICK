@@ -23,7 +23,8 @@ final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: 
 final case class Order(id: Long, from: String, to: String, army: String, action: String = "move")
 final case class GameEvent(day: Int, title: String, detail: String)
 final case class MatchState(version: Int, map: String, day: Int, treasury: Long, territories: Map[String, Territory],
-    orders: Vector[Order], nextOrderId: Long, events: Vector[GameEvent], fleet: Map[String, Map[String, Int]] = Map.empty):
+    orders: Vector[Order], nextOrderId: Long, events: Vector[GameEvent], fleet: Map[String, Map[String, Int]] = Map.empty,
+    nukes: Int = 0):
   def ships(zone: String): Map[String, Int] = fleet.getOrElse(zone, Map.empty)
 
   def changeShip(zone: String, ship: String, delta: Int): MatchState =
@@ -50,7 +51,8 @@ object MatchState:
       zone -> ships.obj.iterator.map((kind, count) => kind -> count.num.toInt).toMap
     }.toMap)
     MatchState(value("version").num.toInt, value.obj.get("map").fold(map)(_.str), value("day").num.toInt,
-      value("treasury").num.toLong, territories, orders, value("nextOrderId").num.toLong, events, fleet)
+      value("treasury").num.toLong, territories, orders, value("nextOrderId").num.toLong, events, fleet,
+      value.obj.get("inventory").flatMap(_.obj.get("nuke")).fold(0)(_.num.toInt))
 
   def encode(state: MatchState): Obj = Obj(
     "version" -> state.version, "map" -> state.map, "day" -> state.day, "treasury" -> jsonNumber(state.treasury),
@@ -65,6 +67,7 @@ object MatchState:
     "orders" -> Arr.from(state.orders.map(order => Obj("id" -> jsonNumber(order.id), "from" -> order.from, "to" -> order.to,
       "army" -> order.army, "action" -> order.action))),
     "nextOrderId" -> jsonNumber(state.nextOrderId), "fleet" -> MatchState.encodeFleet(state.fleet),
+    "inventory" -> Obj("nuke" -> state.nukes),
     "events" -> Arr.from(state.events.map(event => Obj("day" -> event.day, "title" -> event.title, "detail" -> event.detail)))
   )
 
@@ -152,15 +155,28 @@ final class Game(val data: GameData):
         state.copy(territories = state.territories.updated(country, deployed))
       case kind if data.groundStats.contains(kind) =>
         state.copy(territories = state.territories.updated(country, territory.change(kind, 1)))
-      case _ => throw RequestError(409, "Inventory deployment is planned for a later build.")
-    if product.price > state.treasury then throw RequestError(409, "Insufficient funds.")
+      case _ => throw RequestError(409, "Choose an item that deploys in a country.")
     val detail = if ship then s"Deployed in ${data.zone(country)}." else s"Placed in ${data.label(country)}."
-    updated.copy(treasury = state.treasury - product.price,
+    completePurchase(updated, product, detail)
+
+  def purchaseNuke(state: MatchState): MatchState =
+    completePurchase(state.copy(nukes = state.nukes + 1), data.catalog("nuke"), "Added to your inventory.")
+
+  private def completePurchase(state: MatchState, product: ShopItem, detail: String): MatchState =
+    if product.price > state.treasury then throw RequestError(409, "Insufficient funds.")
+    state.copy(treasury = state.treasury - product.price,
       events = GameEvent(state.day, s"${product.name} purchased", detail) +: state.events)
 
   private def addOrder(state: MatchState, order: Order, title: String, detail: String): MatchState =
     state.copy(orders = state.orders :+ order, nextOrderId = order.id + 1, events = GameEvent(
       state.day, title, detail) +: state.events)
+
+  def queueStrike(state: MatchState, orderId: Long, target: String): MatchState =
+    val pending = state.orders.filter(_.action == "strike")
+    if pending.exists(_.to == target) then throw RequestError(409, "There is already a strike queued for that country.")
+    if pending.size >= state.nukes then throw RequestError(409, "There is no unreserved strike in your inventory.")
+    addOrder(state, Order(orderId, target, target, "nuke", "strike"), "Strike order queued",
+      s"One inventory item reserved for ${data.label(target)}.")
 
   def queueFleet(state: MatchState, order: Order): MatchState =
     val reserved = state.orders.count(existing => existing.from == order.from && existing.army == order.army)
@@ -215,6 +231,7 @@ final class Game(val data: GameData):
       case "support" => (s"${data.catalog(order.army).name} support canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "sail" => ("Sailing order canceled", s"${data.zone(order.from)} to ${data.zone(order.to)}.")
       case "engage" => ("Fleet engagement canceled", data.zone(order.from))
+      case "strike" => ("Strike order canceled", s"${data.label(order.to)}. The item is available in inventory.")
       case _ => ("Movement order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
     state.copy(orders = state.orders.filterNot(_.id == id), events = GameEvent(
       state.day, title, detail) +: state.events)

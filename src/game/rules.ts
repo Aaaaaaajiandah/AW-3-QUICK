@@ -22,7 +22,7 @@ export const groundStats = {
 export const defendBonus = 1;
 export const artillerySupport = { range: 2, strength: 1 };
 export type ArmyOrderAction = 'move' | 'attack' | 'defend' | 'support';
-export type RoundOrderAction = ArmyOrderAction | 'sail' | 'engage';
+export type RoundOrderAction = ArmyOrderAction | 'sail' | 'engage' | 'strike';
 type GroundTerritory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
 export type Territory = GroundTerritory & { aircraft?: Partial<Record<Aircraft, number[]>>; airDefense?: boolean };
 export type Order<Kind = ArmyKind> = { id: number; from: CountryId; to: CountryId; army: Kind; action?: RoundOrderAction };
@@ -34,6 +34,7 @@ export type Match<Kind = ArmyKind> = {
   treasury: number;
   territories: Record<CountryId, Territory>;
   fleet?: Fleet;
+  inventory?: { nuke: number };
   orders: Order<Kind>[];
   nextOrderId: number;
   events: GameEvent[];

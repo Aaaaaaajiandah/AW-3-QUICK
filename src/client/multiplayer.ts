@@ -364,6 +364,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       purchase: 'Purchase complete.', cancel: 'Order canceled.', move: 'Movement queued for the next day.',
       attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.', support: 'Support queued for the next day.',
       sail: 'Sailing queued for the next day.', engage: 'Engagement queued for the next day.',
+      strike: 'Strike queued for the next day.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
   }
@@ -394,7 +395,14 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     if (route === 'reservation') void run(button, () => reserve(fields.country));
     else if (route === 'round-start') void run(button, () => manage('start', fields));
     else if (route === 'round-map') void run(button, () => manage('map', fields));
-    else if (route === 'round-command') void run(button, () => command(fields));
+    else if (route === 'round-command') {
+      if (busy) return;
+      if (fields.type === 'strike') {
+        const target = countryById[fields.to as CountryId];
+        if (!target || !window.confirm(`Queue the strike on ${target.name}? A successful strike uses one inventory item.`)) return;
+      }
+      void run(button, () => command(fields));
+    }
     else if (route === 'admin-invite') void run(button, () => changeAccess('invite', fields.email));
     else if (route === 'signup' || route === 'signin' || route === 'email') void run(button, () => sendLink({ route, fields }));
   });

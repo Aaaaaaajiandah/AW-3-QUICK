@@ -26,6 +26,7 @@ Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser f
 4. An owner starts the round from **Round controls**. Inspect an owned country to buy Soldiers, Tanks, Artillery, an Industrial Complex, or Triple A guns. Fighter Jets and AC-130s deploy at airfields in starting countries. Choose **Move**, **Attack**, **Defend**, or **Support** based on the unit. Orders resolve at the day boundary before income is paid.
 5. Buy Destroyers, Submarines, or a Battleship in an owned port. Inspect a coastal country to see its sea zone, available ships and visible contacts. Fleets can sail to neighboring sea zones, engage local contacts, and support coastal attacks with a Battleship.
 6. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
+7. Open **Inventory** to buy **Another nuke** for $50B and review an order against an intact rival country. A successful strike consumes the item at the next day boundary. The country becomes ruined, loses its stationed units and structures, and stops paying income. The **Your countries** picker tracks the remaining countries you hold.
 
 Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.
 
@@ -45,7 +46,7 @@ New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in 
 
 Open **Manage admins** from **Round controls** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
 
-The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. The shared shop supports 10 of the 11 normal items. The one-use inventory item is listed at its planned price. Deployment email is a future milestone.
+The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. All 11 normal shop items are available in shared rounds. Deployment email is a future milestone.
 
 ## Hosting
 

@@ -6,7 +6,8 @@ import ujson.{Arr, Null, Obj, Value}
 
 final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
-    completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player]):
+    completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
+    ruined: Set[String] = Set.empty):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
@@ -59,6 +60,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase, "dayMs" -> jsonNumber(round.dayMs),
     "durationDays" -> round.durationDays, "completedDays" -> round.completedDays, "activeMs" -> jsonNumber(round.activeMs),
     "runningSince" -> round.runningSince.fold[Value](Null)(jsonNumber), "nextOrderId" -> jsonNumber(round.nextOrderId),
+    "ruined" -> Arr.from(round.ruined.toVector.sorted),
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
       "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
   )
@@ -80,7 +82,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     }
     Round(id, map, json("revision").num.toLong, phase, json("dayMs").num.toLong, json("durationDays").num.toInt,
       json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
-      json("nextOrderId").num.toLong, players)
+      json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet))
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -168,6 +170,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
         "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
         "airfields" -> Arr.from(round.players.map(_.country)),
+        "ruined" -> Arr.from(round.ruined.toVector.sorted),
         "seaContacts" -> MatchState.encodeFleet(seaContacts(round, account.id)),
         "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
@@ -237,18 +240,28 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
           val (state, nextOrder) = command("type").str match
             case "purchase" =>
-              val country = command("country").str
               val item = command("item").str
-              val purchased = game.purchase(player.state, country, item, round.players.exists(_.country == country))
-              val description = s"${game.data.catalog(item).name} · ${game.data.label(country)}"
+              val (purchased, placement) =
+                if item == "nuke" then (game.purchaseNuke(player.state), "Inventory")
+                else
+                  val country = command("country").str
+                  (game.purchase(player.state, country, item, round.players.exists(_.country == country)), game.data.label(country))
+              val description = s"${game.data.catalog(item).name} · $placement"
               recordTreasury(round.id, account.id, s"purchase:$requestId", round.day, description,
                 purchased.treasury - player.state.treasury, purchased.treasury)
               (purchased, round.nextOrderId)
             case "cancel" => (game.cancel(player.state, command("order").num.toLong), round.nextOrderId)
+            case "strike" =>
+              val target = command("to").str
+              if round.ruined.contains(target) || !round.ownership.get(target).exists(_.accountId != account.id) then
+                throw RequestError(409, "Choose an intact country held by another player.")
+              (game.queueStrike(player.state, round.nextOrderId, target), round.nextOrderId + 1)
             case action @ ("move" | "attack" | "defend" | "support" | "sail" | "engage") =>
               val origin = command("from").str
               val destination = if action == "defend" || action == "engage" then origin else command("to").str
               val rival = round.ownership.get(destination).exists(_.accountId != account.id)
+              if (action == "move" || action == "attack" || action == "support") && round.ruined.contains(destination) then
+                throw RequestError(409, "This country is ruined.")
               if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
               if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
               if action == "support" && !rival then throw RequestError(409, "Choose a country held by a rival to support an attack.")

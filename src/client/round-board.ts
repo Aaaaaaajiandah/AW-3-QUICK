@@ -12,7 +12,7 @@ import { loadMap, type GameMap } from './map.ts';
 const items = Object.keys(normalCatalog) as RoundItemId[];
 const armies = [...Object.keys(groundStats), ...Object.keys(airSupport)] as RoundArmy[];
 const actionNames: Record<ArmyOrderAction, string> = { move: 'Move', attack: 'Attack', defend: 'Defend', support: 'Support' };
-const orderNames: Record<RoundOrderAction, string> = { ...actionNames, sail: 'Sail', engage: 'Engage' };
+const orderNames: Record<RoundOrderAction, string> = { ...actionNames, sail: 'Sail', engage: 'Engage', strike: 'Strike' };
 const name = (id: CountryId) => countryById[id].name;
 
 export function mountRoundBoard(root: HTMLElement, map: MapId) {
@@ -20,6 +20,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   let round: RoundView | null = null;
   let atlas: GameMap | null = null;
   let rivals = new Set<CountryId>();
+  let ruined = new Set<CountryId>();
 
   root.innerHTML = `<div class="game-layout shared-layout">
     <section class="map-panel" aria-label="Shared round map">
@@ -32,15 +33,21 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       <div class="map-legend"><span><i class="legend-neutral" aria-hidden="true"></i>Neutral</span>
         <span><i class="legend-owned" aria-hidden="true"></i>Your territory</span>
         <span><i class="legend-rival" aria-hidden="true"></i>Other player</span>
-        <span><i class="legend-selected" aria-hidden="true"></i>Selection</span>${map === 'world' ? '<span><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>' : ''}</div>
+        <span><i class="legend-selected" aria-hidden="true"></i>Selection</span>
+        <span><i class="legend-ruined" aria-hidden="true"></i>Ruined</span>${map === 'world' ? '<span><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>' : ''}</div>
     </section>
     <aside class="country-panel" aria-label="Shared country controls"><div class="territory-content">
       <div class="country-lookup">${map === 'world' ? '<label>Find a country<input type="search" placeholder="Name, code, or region" autocomplete="off"></label>' : ''}
-      <label class="shared-selector">Inspect country<select>${mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${label}</option>`).join('')}</select></label></div>
+      <label class="shared-selector">Inspect country<select>${mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="owned-picker" hidden>Your countries<select></select></label></div>
       <div class="shared-country"></div>
       <section class="fleet-panel" aria-label="Naval zone" hidden></section>
     </div></aside></div>
     <div class="summary shared-summary" aria-label="Shared match overview"></div>
+    <details class="round-inventory" hidden>
+      <summary>Inventory</summary>
+      <div class="round-inventory-content"></div>
+    </details>
     <details class="treasury-ledger" hidden>
       <summary>Treasury ledger</summary>
       <table aria-label="Last 20 treasury transactions">
@@ -54,9 +61,12 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   const zoomIn = root.querySelector<HTMLButtonElement>('[data-round-zoom="in"]')!;
   const zoomOut = root.querySelector<HTMLButtonElement>('[data-round-zoom="out"]')!;
   const select = root.querySelector<HTMLSelectElement>('.shared-selector select')!;
+  const ownedPicker = root.querySelector<HTMLSelectElement>('.owned-picker select')!;
   const search = root.querySelector<HTMLInputElement>('.country-lookup input');
   const panel = root.querySelector<HTMLElement>('.shared-country')!;
   const fleet = mountFleetPanel(root.querySelector<HTMLElement>('.fleet-panel')!, map);
+  const inventory = root.querySelector<HTMLDetailsElement>('.round-inventory')!;
+  const inventoryContent = inventory.querySelector<HTMLElement>('.round-inventory-content')!;
   const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
   const transactions = ledger.querySelector<HTMLTableSectionElement>('tbody')!;
 
@@ -65,7 +75,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const action = fieldValue('type') as ArmyOrderAction | undefined;
     const army = fieldValue('army') as RoundArmy | undefined;
     const targets = action ? new Set(legalTargets(selection, action, army).map(link => link.id)) : undefined;
-    atlas.update(selection, round.match, action ? selection : null, rivals, targets);
+    atlas.update(selection, round.match, action ? selection : null, rivals, targets, ruined);
     zoomIn.disabled = atlas.isZoomed;
     zoomOut.disabled = !atlas.isZoomed;
   }
@@ -83,6 +93,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         .map(([id, distance]) => ({ id, description: `${distance} ${distance === 1 ? 'link' : 'links'}` }));
     }
     return neighbors(origin, map).filter(({ id }) => {
+      if (ruined.has(id)) return false;
       if (action === 'attack') return rivals.has(id);
       if (army === 'artillery') return round?.match?.territories[id]?.owned;
       return !rivals.has(id);
@@ -164,10 +175,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const territory = round.match?.territories[selection];
     const own = territory?.owned ?? false;
     const owner = round.owners[selection];
-    const status = own ? 'Your territory' : owner ? `Held by ${escapeHtml(owner)}` : 'Neutral';
+    const status = ruined.has(selection) ? 'Ruined · No income' : own ? 'Your territory' : owner ? `Held by ${escapeHtml(owner)}` : 'Neutral';
     const heading = `<p class="country-region">${country.region}</p><h2>${country.name}</h2><p class="country-detail">${status}</p>`;
     if (!round.match || !own || !territory) {
-      panel.innerHTML = heading + '<p class="country-detail">Land orders require a country you control.</p>';
+      panel.innerHTML = heading + (ruined.has(selection) ? '<p class="country-detail">This country cannot be claimed or receive a land order.</p>'
+        : '<p class="country-detail">Land orders require a country you control.</p>');
       return;
     }
 
@@ -215,6 +227,34 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     }
   }
 
+  function drawInventory(view: RoundView) {
+    const { match, phase } = view;
+    inventory.hidden = !match;
+    if (!match) return;
+    const count = match.inventory?.nuke ?? 0;
+    const queued = match.orders.filter(order => order.action === 'strike').length;
+    const selected = inventoryContent.querySelector<HTMLSelectElement>('[name="to"]')?.value;
+    const running = phase === 'running';
+    const affordable = match.treasury >= normalCatalog.nuke.price;
+    const targets = mapCountries(map).filter(({ id }) => rivals.has(id) && !ruined.has(id) &&
+      !match.orders.some(order => order.action === 'strike' && order.to === id));
+    const cost = `$${normalCatalog.nuke.price.toLocaleString('en-US')}`;
+    inventoryContent.innerHTML = `<p class="account-detail">${normalCatalog.nuke.name} · ${count - queued} available · ${queued} queued</p>
+      ${running ? `<form class="account-form compact-form" data-form="round-command" data-inventory-purchase>
+        <input type="hidden" name="type" value="purchase"><input type="hidden" name="item" value="nuke">
+        <button class="button secondary" type="submit" ${affordable ? '' : 'disabled'}>Buy for ${cost}</button>
+        ${affordable ? '' : '<p class="account-detail">Insufficient funds.</p>'}</form>` : ''}
+      ${running && count > queued && targets.length ? `<form class="account-form compact-form" data-form="round-command" data-inventory-strike>
+        <input type="hidden" name="type" value="strike">
+        <label>Rival country<select name="to" required>
+          <option value="">Choose a target</option>${targets.map(({ id, name: label }) =>
+            `<option value="${id}" ${id === selected ? 'selected' : ''}>${label}</option>`).join('')}
+        </select></label>
+        <p class="account-detail">At the next day boundary, a successful strike removes the country from play along with its stationed units, structures, and income.</p>
+        <button class="button primary" type="submit">Review strike</button>
+      </form>` : running && count > queued ? '<p class="account-detail">No eligible rival countries.</p>' : ''}`;
+  }
+
   function drawActivity() {
     if (!round) return;
     const { match, phase, treasuryHistory } = round;
@@ -223,6 +263,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     summary.hidden = !match;
     ledger.hidden = treasuryHistory.length === 0;
     activity.hidden = !match;
+    drawInventory(round);
     if (!match) return;
     const stats = [['treasury', 'Treasury', money(match.treasury)], ['income', 'Daily income', money(dailyIncome(match))], ['orders', 'Orders queued', String(match.orders.length)]] as const;
     summary.innerHTML = stats.map(([key, label, value]) => `<div class="summary-stat"><span>${icon(key)}</span><div><span>${label}</span><strong>${value}</strong></div></div>`).join('');
@@ -259,6 +300,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       updateOptions();
     }
     select.value = id;
+    ownedPicker.value = round?.match?.territories[id]?.owned ? id : '';
     drawCountry(false);
     mapSelection();
   }
@@ -271,6 +313,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   }
 
   select.addEventListener('change', () => choose(select.value as CountryId));
+  ownedPicker.addEventListener('change', () => choose(ownedPicker.value as CountryId));
+  inventory.addEventListener('change', event => {
+    const field = event.target;
+    if (field instanceof HTMLSelectElement && field.name === 'to' && field.value) choose(field.value as CountryId);
+  });
   panel.addEventListener('change', event => {
     const field = event.target;
     if (!(field instanceof HTMLSelectElement) || !field.form) return;
@@ -309,8 +356,15 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const newRound = round?.id !== next.id;
       round = next;
       rivals = new Set(Object.keys(next.owners).filter(id => !next.match?.territories[id as CountryId].owned) as CountryId[]);
+      ruined = new Set(next.ruined);
       if (newRound || !selection) selection = home ?? 'JPN';
       select.value = selection;
+      ownedPicker.closest('label')!.hidden = !next.match;
+      const held = mapCountries(map).filter(({ id }) => next.match?.territories[id]?.owned);
+      ownedPicker.innerHTML = held.length ? '<option value="">Select an owned country</option>' + held.map(({ id, name: label }) =>
+        `<option value="${id}">${label}</option>`).join('') : '<option value="">No countries held</option>';
+      ownedPicker.disabled = held.length === 0;
+      ownedPicker.value = next.match?.territories[selection]?.owned ? selection : '';
       drawCountry(!newRound);
       drawActivity();
       mapSelection();

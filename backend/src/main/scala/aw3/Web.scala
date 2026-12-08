@@ -95,8 +95,11 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     if account.intro == "pending" then throw RequestError(403, "Finish or skip the intro first.")
 
   private def roundCommand(body: Obj): Obj = text(body,"type") match
+    case "purchase" if text(body,"item") == "nuke" =>
+      Obj("type" -> "purchase", "item" -> "nuke")
     case "purchase" if data.catalog.contains(text(body,"item")) =>
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> text(body,"item"))
+    case "strike" => Obj("type" -> "strike", "to" -> country(field(body,"to")))
     case action @ ("move" | "attack" | "support") if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> action, "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
     case "support" if data.airSupport.contains(text(body,"army")) || data.shipStats.contains(text(body,"army")) =>
