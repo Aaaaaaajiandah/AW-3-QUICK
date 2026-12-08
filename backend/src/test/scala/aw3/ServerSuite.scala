@@ -2,6 +2,9 @@ package aw3
 
 import java.nio.file.{Files, Path}
 import munit.FunSuite
+import scala.concurrent.{Await, Future, Promise}
+import scala.concurrent.ExecutionContext.Implicits.global
+import scala.concurrent.duration.*
 import scala.util.Using
 import ujson.{Arr, Null, Obj}
 
@@ -410,6 +413,7 @@ final class ServerSuite extends FunSuite:
       time += 60_000
       assert(reopened.tick())
       assertEquals(reopened.lobby(owner)("round")("match")("territories")("SGP")("aircraft")("ac130")(0).num.toInt, 4)
+      status(409)(reopened.play(owner, 1, "stale-air-target", support))
       reopened.play(owner, 1, "after-rest", nextSupport)
       assertEquals(reopened.lobby(owner)("round")("match")("orders")(0)("army").str, "ac130")
     }
@@ -492,7 +496,7 @@ final class ServerSuite extends FunSuite:
       assert(!arrived("match")("fleet").obj.contains("SGP"))
       assertEquals(arrived("match")("fleet")("IDN")("destroyers").num.toInt, 1)
       assertEquals(arrived("seaContacts")("IDN")("submarines").num.toInt, 1)
-      assert(!reopened.lobby(inland)("round")("seaContacts")("IDN").obj.contains("submarines"))
+      assert(!reopened.lobby(inland)("round")("seaContacts").obj.contains("IDN"))
       reopened.play(owner, 1, "engage-submarine", Obj("type" -> "engage", "from" -> "IDN", "army" -> "destroyers"))
       reopened.play(rival, 1, "escape-submarine", sail("IDN", "PHL", "submarines"))
       time += 60_000
@@ -504,6 +508,10 @@ final class ServerSuite extends FunSuite:
       val defender = reopened.lobby(rival)("round")("match")
       assert(!defender("fleet").obj.contains("PHL"))
       assert(defender("events").arr.exists(_("title").str == "Fleet order in Indonesia waters canceled"))
+      reopened.play(rival, 1, "leave-sea-zone", sail("IDN", "PHL", "battleship"))
+      time += 60_000
+      assert(reopened.tick())
+      status(409)(reopened.play(owner, 1, "stale-sea-contact", Obj("type" -> "engage", "from" -> "IDN", "army" -> "destroyers")))
     }
   }
 
@@ -640,5 +648,85 @@ final class ServerSuite extends FunSuite:
       assertEquals(settled("ruined"), Arr("MYS"))
       assertEquals(rounds.lobby(rival)("round")("match")("events").arr.count(_("title").str == "Malaysia ruined"), 1)
       rounds.play(other, 1, "use-released-stock", Obj("type" -> "strike", "to" -> "SGP"))
+    }
+  }
+
+  test("capture updates sight, ship contacts, purchase access and the same day's income for each viewer") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      val remote = accounts.session(Some(verified(accounts, "remote@bsd48.org", "Remote"))).get
+      val observer = accounts.session(Some(verified(accounts, "observer@bsd48.org", "Observer"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.reserve(remote, 1, Some("THA"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def buy(place: String, item: String) = Obj("type" -> "purchase", "country" -> place, "item" -> item)
+      rounds.play(rival, 1, "malaysia-complex", buy("MYS", "industry"))
+      rounds.play(remote, 1, "thai-tanks", buy("THA", "tanks"))
+      rounds.play(remote, 1, "thai-fleet", buy("THA", "battleship"))
+      val before = rounds.lobby(owner)("round")
+      assert(before("countryContacts")("MYS")("industry").bool)
+      assertEquals(before("countryContacts")("MYS")("units")("soldiers").num.toInt, 1)
+      assertEquals(before("owners")("THA").str, "Remote")
+      assert(!before("countryContacts").obj.contains("THA"))
+      assert(!before("seaContacts").obj.contains("THA"))
+      assertEquals(before("match")("territories")("THA")("tanks").num.toInt, 0)
+      val watching = rounds.lobby(observer)("round")
+      assert(watching("countryContacts").obj.isEmpty)
+      assert(watching("seaContacts").obj.isEmpty)
+      assert(watching("treasuryHistory").arr.isEmpty)
+      assertEquals(watching("match"), Null)
+
+      status(409)(rounds.play(owner, 1, "buy-before-capture", buy("MYS", "soldiers")))
+      rounds.play(owner, 1, "starting-tank", buy("SGP", "tanks"))
+      val attack = Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks")
+      rounds.play(owner, 1, "attack-malaysia", attack)
+      time += 60_000
+      assert(rounds.tick())
+      val after = rounds.lobby(owner)("round")
+      assertEquals(after("owners")("MYS").str, "Owner")
+      assertEquals(after("countryContacts")("THA")("units")("tanks").num.toInt, 1)
+      assertEquals(after("seaContacts")("THA")("battleship").num.toInt, 1)
+      assertEquals(after("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
+      val lost = rounds.lobby(rival)("round")
+      assert(lost("visibility")("land").arr.isEmpty)
+      assert(lost("visibility")("sea").arr.isEmpty)
+      assert(lost("countryContacts").obj.isEmpty)
+      assertEquals(lost("treasuryHistory")(0)("amount").num.toLong, 0L)
+      status(409)(rounds.play(owner, 1, "stale-ground-target", attack))
+      status(409)(rounds.play(rival, 1, "stale-placement", buy("MYS", "soldiers")))
+      rounds.play(owner, 1, "reinforce-captured-country", buy("MYS", "soldiers"))
+    }
+  }
+
+  test("simultaneous purchases cannot spend the same treasury balance twice") {
+    val now = () => 1_000_000L
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.manage(owner, 1, "start", 30, "")
+      val buy = Obj("type" -> "purchase", "country" -> "SGP", "item" -> "battleship")
+      val start = Promise[Unit]()
+      val attempts = Vector("first-purchase", "second-purchase").map { key =>
+        start.future.map { _ =>
+          try
+            rounds.play(owner, 1, key, buy)
+            200
+          catch case error: RequestError => error.status
+        }
+      }
+      start.success(())
+      assertEquals(Await.result(Future.sequence(attempts), 5.seconds).sorted, Vector(200, 409))
+      val result = rounds.lobby(owner)("round")
+      assertEquals(result("match")("treasury").num.toLong, 1_000_000_000L)
+      assertEquals(result("match")("fleet")("SGP")("battleship").num.toInt, 1)
+      assertEquals(result("treasuryHistory").arr.size, 2)
     }
   }

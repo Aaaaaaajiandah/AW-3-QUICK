@@ -75,8 +75,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.
 - [x] Build the normal shop with the [11 specified items and prices](GAME_DESIGN.md#normal-items). Implement purchase, valid placement, deployment and the one-use nuke inventory flow.
 - [ ] Implement ground, sea and air movement, support and defense interactions, cooldowns, capture, ruin and event reporting. Give each normal unit its own type, legal actions and role.
-- [ ] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
-- [ ] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
+- [x] Implement fog of war, legal-target preview and confirmation. Verify that ownership changes affect placement, visibility, capture and the next income payout.
+- [x] Handle simultaneous purchases, insufficient funds, duplicate requests, reconnects and ground, sea and air targets that become invalid before a command is accepted.
 - [x] Test a boundary-time capture, disconnect across payout, pause across payout, and retry after the ledger transaction commits. Include one country plus one complex paying **$1B per day**.
 
 **Exit check.** Two verified players can start a round, buy and command regular units, resolve a capture, reconnect, and see one correct payout.
@@ -92,6 +92,10 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 **Naval playtest.** Destroyers, Submarines, and Battleships deploy from owned ports. World has 86 port zones and Asia Pacific has 13. Two browser sessions verified purchase, sailing into rival waters, local submarine detection, and an engagement. Server tests cover landlocked deployment rejection, repeat purchases, canceled orders after ship loss, and Battleship support during a coastal capture.
 
 **Inventory playtest.** All 11 normal items are available at their planned prices. The **Your countries** picker tracks intact holdings. Two browser sessions verified the $50B inventory purchase, target preview and confirmation, one-use resolution, and the ruined map state with zero income after reload. The Scala server keeps the item reserved until the next running day boundary. A second order against a country ruined earlier in the same resolution returns its item to available inventory. Server tests cover retries, cancellation, pauses, restarts, blocked land orders, and offshore fleets staying in their sea zone. Shelter survival and Country Revive remain Stage 5 work.
+
+**Scouting playtest.** The public board shows country control and ruined status. Each player sees stationed forces and structures from their own countries, neighboring countries, and coasts where they have ships. Ports and fleets reveal nearby waters. Three verified browser sessions confirmed that a capture reveals new units and ships, transfers an Industrial Complex, and pays the new owner $1.5B for two countries and the complex. The former owner lost scouting and received $0. The capture and updated view persisted after reconnect. Server tests reject stale ground, air, and sea targets and verify that two simultaneous purchases competing for the same balance produce one debit.
+
+**Remaining regular gameplay.** Author neutral garrisons and terrain effects, then test how they change movement and combat outcomes.
 
 ## Stage 5 — Add rich items and late-game rules
 

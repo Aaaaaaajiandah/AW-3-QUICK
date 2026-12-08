@@ -147,15 +147,9 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       Obj("rank" -> rank, "displayName" -> score._1, "countries" -> score._2, "treasury" -> jsonNumber(score._3))
     })
 
-  private def seaContacts(round: Round, accountId: Long): Map[String, Map[String, Int]] =
-    val viewer = round.players.find(_.accountId == accountId).map(_.state)
-    val contacts = round.players.iterator.filter(_.accountId != accountId).flatMap(_.state.fleet.iterator).flatMap { (zone, ships) =>
-      ships.iterator.collect { case (kind, count) if game.data.canDetect(viewer, zone, kind) => ((zone, kind), count) }
-    }.toVector.groupMapReduce(_._1)(_._2)(_ + _)
-    contacts.iterator.toVector.groupMap(_._1._1) { case ((_, kind), count) => kind -> count }.view.mapValues(_.toMap).toMap
-
   def lobby(account: Account): Obj =
     val round = current()
+    val visibility = new RoundVisibility(round, account.id, game.data)
     val seats = db.rows("""SELECT r.account_id,r.country,a.display_name FROM reservations r JOIN accounts a
       ON a.id = r.account_id ORDER BY r.country""")(row => (row.getLong(1), row.getString(2), row.getString(3)))
     val audit = if !account.canManage then Arr() else Arr.from(db.rows(
@@ -168,10 +162,12 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       "round" -> Obj(
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
-        "match" -> round.players.find(_.accountId == account.id).fold[Value](Null)(p => MatchState.encode(p.state.copy(events = p.state.events.take(30)))),
+        "match" -> visibility.viewer.fold[Value](Null)(state => MatchState.encode(state.copy(events = state.events.take(30)))),
         "airfields" -> Arr.from(round.players.map(_.country)),
         "ruined" -> Arr.from(round.ruined.toVector.sorted),
-        "seaContacts" -> MatchState.encodeFleet(seaContacts(round, account.id)),
+        "visibility" -> Obj("land" -> Arr.from(visibility.land.toVector.sorted), "sea" -> Arr.from(visibility.sea.toVector.sorted)),
+        "countryContacts" -> visibility.countryContacts,
+        "seaContacts" -> MatchState.encodeFleet(visibility.seaContacts),
         "treasuryHistory" -> treasuryHistory(round.id, account.id),
         "owners" -> Obj.from(round.ownership.iterator.map((country, player) => country -> ujson.Str(player.displayName))),
         "standings" -> (if round.phase == "ended" then standings(round) else Arr()), "audit" -> audit
@@ -268,7 +264,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
               val order = Order(round.nextOrderId, origin, destination, command("army").str, action)
               val updated =
                 if game.data.shipStats.contains(order.army) then
-                  if action == "engage" && !seaContacts(round, account.id).contains(origin) then
+                  if action == "engage" && !new RoundVisibility(round, account.id, game.data).seaContacts.contains(origin) then
                     throw RequestError(409, "There is no visible opposing ship in this sea zone.")
                   game.queueFleet(player.state, order)
                 else game.queue(player.state, order)

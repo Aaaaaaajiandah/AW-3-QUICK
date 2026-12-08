@@ -397,6 +397,11 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     else if (route === 'round-map') void run(button, () => manage('map', fields));
     else if (route === 'round-command') {
       if (busy) return;
+      if (fields.type === 'attack' || fields.type === 'engage') {
+        const naval = fields.type === 'engage';
+        const target = countryById[(naval ? fields.from : fields.to) as CountryId];
+        if (!target || !window.confirm(naval ? `Queue a fleet engagement in ${target.name} waters?` : `Queue an attack on ${target.name}?`)) return;
+      }
       if (fields.type === 'strike') {
         const target = countryById[fields.to as CountryId];
         if (!target || !window.confirm(`Queue the strike on ${target.name}? A successful strike uses one inventory item.`)) return;

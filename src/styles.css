@@ -65,6 +65,7 @@ svg { display: block; }
 .territory-shape.selected { fill: var(--color-land-selected); stroke: var(--color-accent); stroke-width: 1.5; }
 .territory-shape.ruined { fill: var(--color-surface); stroke: var(--color-muted); stroke-dasharray: 3 2; }
 .territory-shape.ruined.selected { stroke: var(--color-accent); }
+.territory-shape.unscouted:not(.selected, .destination) { fill-opacity: .48; stroke-opacity: .75; }
 .map-node { cursor: pointer; }
 .node-hit { fill: var(--color-clear); }
 .node-ring { fill: none; stroke: var(--color-node); opacity: 0; vector-effect: non-scaling-stroke; }
@@ -107,6 +108,7 @@ svg { display: block; }
 .legend-disputed { background: repeating-linear-gradient(45deg, var(--color-land), var(--color-land) 2px, var(--color-map-label) 2px, var(--color-map-label) 3px); border: 1px solid var(--color-border); }
 .legend-selected { background: var(--color-land-selected); border: 1px solid var(--color-accent); }
 .legend-ruined { background: var(--color-surface); border: 1px dashed var(--color-muted); }
+.legend-unscouted { background: color-mix(in srgb, var(--color-land) 48%, var(--color-ocean)); border: 1px solid var(--color-border); }
 .map-legend .legend-route { width: 16px; height: 0; border-top: 1px dashed var(--color-route); border-radius: 0; }
 
 .country-panel { display: flex; flex-direction: column; min-width: 0; }

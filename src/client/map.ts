@@ -57,7 +57,7 @@ export class GameMap {
   private detail: Geometry[] | null = null;
   private shown: Geometry[] | null = null;
   private state: { selection: CountryId | null; match: Match<string> | null; origin: CountryId | null;
-    rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId>; ruined?: ReadonlySet<CountryId> } | null = null;
+    rivals?: ReadonlySet<CountryId>; targets?: ReadonlySet<CountryId>; ruined?: ReadonlySet<CountryId>; sight?: ReadonlySet<CountryId> } | null = null;
 
   constructor(svg: SVGSVGElement, geometry: Geometry[], map: MapId) {
     this.svg = svg;
@@ -101,7 +101,8 @@ export class GameMap {
     this.svg.querySelector('.map-background')!.innerHTML = background.join('');
     this.svg.querySelector('.map-land')!.innerHTML = playable.join('');
     this.svg.querySelector('.map-disputes')!.innerHTML = disputes.join('');
-    if (this.state) this.update(this.state.selection, this.state.match, this.state.origin, this.state.rivals, this.state.targets, this.state.ruined);
+    const state = this.state;
+    if (state) this.update(state.selection, state.match, state.origin, state.rivals, state.targets, state.ruined, state.sight);
   }
 
   setZoom(zoomed: boolean, selection: CountryId) {
@@ -135,21 +136,24 @@ export class GameMap {
   }
 
   update(selection: CountryId | null, match: Match<string> | null, origin: CountryId | null,
-    rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>, ruined?: ReadonlySet<CountryId>) {
-    this.state = { selection, match, origin, rivals, targets, ruined };
+    rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>, ruined?: ReadonlySet<CountryId>, sight?: ReadonlySet<CountryId>) {
+    this.state = { selection, match, origin, rivals, targets, ruined, sight };
     const routeOrigin = origin ?? selection;
     const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];
     const connections = targets ? [...targets].map(id => adjacent.find(link => link.id === id) ?? { id, kind: 'land' as const }) : adjacent;
     for (const element of this.svg.querySelectorAll<SVGElement>('[data-map-id]')) {
       const id = element.dataset.mapId as CountryId;
+      const crater = ruined?.has(id) ?? false;
+      const unscouted = Boolean(sight && !sight.has(id) && !crater);
       element.classList.toggle('selected', id === selection);
       element.classList.toggle('owned', match?.territories[id]?.owned ?? false);
       element.classList.toggle('rival', rivals?.has(id) ?? false);
-      element.classList.toggle('ruined', ruined?.has(id) ?? false);
+      element.classList.toggle('ruined', crater);
+      element.classList.toggle('unscouted', unscouted);
       element.classList.toggle('destination', origin !== null && connections.some(link => link.id === id));
       if (element.getAttribute('role') === 'button') {
         element.setAttribute('aria-pressed', String(id === selection));
-        if (ruined) element.setAttribute('aria-label', mapCountry(this.map, id).name + (ruined.has(id) ? ', ruined' : ''));
+        if (sight || ruined) element.setAttribute('aria-label', mapCountry(this.map, id).name + (crater ? ', ruined' : unscouted ? ', unscouted' : ''));
         if (this.map === 'world') element.setAttribute('tabindex', id === selection || element.classList.contains('place-marker') ? '0' : '-1');
       }
     }

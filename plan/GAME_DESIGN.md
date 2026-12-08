@@ -65,6 +65,12 @@ Ship an admin screen with current round status and timer, map and schedule selec
 4. Ground units use adjacent land links or designated port transport links. Sea units travel through authored sea zones. Aircraft act from airfields and return to base after an order. Ground survivors can capture an eligible country. Air, naval and ranged units can support capture.
 5. Give units distinct roles using visible damage, durability, cooldowns, range, and counters. At order resolution, use the unit and terrain modifiers from the round's ruleset, apply defenses, update casualties, then check for a capture. Neutral countries use a configurable starter garrison for the opening expansion. Keep terrain, fog of war and outcomes consistent across views.
 
+**Shared-round scouting**
+
+- Country control and ruined status are public. Players see stationed units and structures in their own countries, in countries one board link from their holdings, and on coasts where they have ships.
+- Controlled ports and fleets reveal their own sea zone and adjacent zones. A Destroyer reveals submarines in the sea zone it occupies. Observers see the public board and round standings.
+- Each snapshot includes only the viewer's orders, ledger, inventory and private activity. Resolve actions against the current round state. Require another target selection when the selected destination disappears from the legal list.
+
 **Optional 3D command view**
 
 Open a tilted view of the selected country or board area. Drag or use keyboard controls to orbit, adjust zoom, and aim a reticle at highlighted game targets. Resolve the reticle to a stable target ID. Use model animations, unit silhouettes and area previews to show the selected action. In 2D the same targets are available by markers and a keyboard-accessible list. Units, orders, budgets, cooldowns and outcomes remain identical between views. The server authorizes the selected target and resolves the outcome. If a browser cannot render 3D, reopen the same selection in 2D and keep the order draft.

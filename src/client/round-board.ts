@@ -21,6 +21,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   let atlas: GameMap | null = null;
   let rivals = new Set<CountryId>();
   let ruined = new Set<CountryId>();
+  let sight = new Set<CountryId>();
 
   root.innerHTML = `<div class="game-layout shared-layout">
     <section class="map-panel" aria-label="Shared round map">
@@ -34,6 +35,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         <span><i class="legend-owned" aria-hidden="true"></i>Your territory</span>
         <span><i class="legend-rival" aria-hidden="true"></i>Other player</span>
         <span><i class="legend-selected" aria-hidden="true"></i>Selection</span>
+        <span><i class="legend-unscouted" aria-hidden="true"></i>Unscouted</span>
         <span><i class="legend-ruined" aria-hidden="true"></i>Ruined</span>${map === 'world' ? '<span><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>' : ''}</div>
     </section>
     <aside class="country-panel" aria-label="Shared country controls"><div class="territory-content">
@@ -75,7 +77,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const action = fieldValue('type') as ArmyOrderAction | undefined;
     const army = fieldValue('army') as RoundArmy | undefined;
     const targets = action ? new Set(legalTargets(selection, action, army).map(link => link.id)) : undefined;
-    atlas.update(selection, round.match, action ? selection : null, rivals, targets, ruined);
+    atlas.update(selection, round.match, action ? selection : null, rivals, targets, ruined, sight);
     zoomIn.disabled = atlas.isZoomed;
     zoomOut.disabled = !atlas.isZoomed;
   }
@@ -133,14 +135,15 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const defending = action === 'defend';
     if (rebuildTargets) {
       const choices = legalTargets(selection, action, army || undefined);
-      destination.innerHTML = choices.length ? choices.map(link =>
+      const stale = previous !== undefined && !choices.some(link => link.id === previous);
+      destination.innerHTML = choices.length ? (stale ? '<option value="" selected disabled>Choose a new destination</option>' : '') + choices.map(link =>
         `<option value="${link.id}" ${link.id === previous ? 'selected' : ''}>${name(link.id)} (${link.description})</option>`).join('')
         : `<option value="">${action === 'support' ? 'No rival in range' : action === 'attack' ? 'No linked rival' : 'No open route'}</option>`;
     }
     destination.disabled = defending;
     destination.closest('label')!.hidden = defending;
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    button.textContent = `Queue ${action.toLowerCase()}`;
+    button.textContent = action === 'attack' ? 'Review attack' : `Queue ${action}`;
     button.disabled = !army || (!defending && !destination.value);
     const preview = form.querySelector<HTMLElement>('[data-order-preview]')!;
     if (!army) preview.textContent = 'Station an eligible, ready unit here to issue an order.';
@@ -178,8 +181,13 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const status = ruined.has(selection) ? 'Ruined · No income' : own ? 'Your territory' : owner ? `Held by ${escapeHtml(owner)}` : 'Neutral';
     const heading = `<p class="country-region">${country.region}</p><h2>${country.name}</h2><p class="country-detail">${status}</p>`;
     if (!round.match || !own || !territory) {
-      panel.innerHTML = heading + (ruined.has(selection) ? '<p class="country-detail">This country cannot be claimed or receive a land order.</p>'
-        : '<p class="country-detail">Land orders require a country you control.</p>');
+      const contact = round.countryContacts[selection];
+      if (ruined.has(selection)) panel.innerHTML = heading + '<p class="country-detail">This country cannot be claimed or receive a land order.</p>';
+      else if (contact) panel.innerHTML = heading + `<section class="country-facts" aria-label="Scouted assets">${armies.map(kind =>
+        `<div><span>${normalCatalog[kind].name}</span><strong>${contact.units[kind]}</strong></div>`).join('')}
+        <div><span>Industrial Complex</span><strong>${contact.industry ? 'Active' : 'None'}</strong></div>
+        <div><span>Triple A guns</span><strong>${contact.airDefense ? 'Active' : 'None'}</strong></div></section>`;
+      else panel.innerHTML = heading + (sight.has(selection) ? '' : '<p class="country-detail">Unscouted · Stationed forces and structures are hidden.</p>');
       return;
     }
 
@@ -328,7 +336,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (!field.form.hasAttribute('data-order-form')) return;
     if (field.name === 'type') loadArmyOptions(field.form, fieldValue('army'));
     const changedOrder = field.name === 'type' || field.name === 'army';
-    updateOrderForm(field.form, changedOrder, fieldValue('to'));
+    updateOrderForm(field.form, changedOrder, field.name === 'type' ? undefined : fieldValue('to'));
     if (changedOrder) mapSelection();
   });
   search?.addEventListener('input', updateOptions);
@@ -357,6 +365,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       round = next;
       rivals = new Set(Object.keys(next.owners).filter(id => !next.match?.territories[id as CountryId].owned) as CountryId[]);
       ruined = new Set(next.ruined);
+      sight = new Set(next.visibility.land);
       if (newRound || !selection) selection = home ?? 'JPN';
       select.value = selection;
       ownedPicker.closest('label')!.hidden = !next.match;

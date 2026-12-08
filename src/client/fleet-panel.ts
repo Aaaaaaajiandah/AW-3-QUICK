@@ -34,7 +34,7 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
       : actions.value === 'support'
         ? `Adds ${stats.support} to one friendly ground attack on ${countryById[selection].name}.`
         : `Attack ${stats.attack} · Defense ${stats.defense}.${stats.submarineBonus ? ' Targets a detected submarine first and gains +2 against it.' : ' Engages the first visible opposing ship.'}`;
-    form.querySelector('button')!.textContent = sailing ? 'Queue sailing' : actions.value === 'support' ? 'Queue support' : 'Queue engagement';
+    form.querySelector('button')!.textContent = sailing ? 'Queue sailing' : actions.value === 'support' ? 'Queue support' : 'Review engagement';
   }
 
   root.addEventListener('change', event => {
@@ -57,10 +57,11 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
       }
       const fleet = next.match?.fleet?.[country] ?? {};
       const contacts = next.seaContacts[country] ?? {};
+      const sight = next.visibility.sea.includes(country);
       const ready = ships.filter(kind => (fleet[kind] ?? 0) >
         (next.match?.orders.filter(order => order.from === country && order.army === kind).length ?? 0));
       root.innerHTML = `<h3>${zoneName(country)}</h3>
-        <p class="account-detail">Your fleet: ${roster(fleet) || 'No ships'}<br>Visible contacts: ${roster(contacts) || 'None detected'}</p>
+        <p class="account-detail">Your fleet: ${roster(fleet) || 'No ships'}<br>${sight ? `Visible contacts: ${roster(contacts) || 'None detected'}` : 'Unscouted waters'}</p>
         ${next.phase === 'running' && ready.length ? `<form class="account-form compact-form" data-form="round-command" data-fleet-form>
           <input type="hidden" name="from" value="${country}">
           <input type="hidden" name="to" value="${country}" disabled>
