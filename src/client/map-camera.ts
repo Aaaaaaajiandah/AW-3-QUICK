@@ -13,10 +13,11 @@ export class MapCamera {
   private press: Point | null = null;
   private dragging = false;
   private suppressClick = false;
-  private readonly maxZoom = 10;
+  private readonly maxZoom = 96;
   private readonly svg: SVGSVGElement;
-  private readonly size: { width: number; height: number };
+  private size: { width: number; height: number };
   private readonly onChange: () => void;
+  private rotate: ((horizontal: number, vertical: number) => void) | undefined;
 
   constructor(svg: SVGSVGElement, size: { width: number; height: number }, onChange: () => void) {
     this.svg = svg;
@@ -48,6 +49,7 @@ export class MapCamera {
   }
 
   get zoomLevel() { return this.size.width / this.view.width; }
+  get viewport() { return this.view; }
   get canZoomIn() { return this.target.width > this.size.width / this.maxZoom + 0.01; }
   get canZoomOut() { return this.target.width < this.size.width - 0.01; }
   get unitsPerPixel() {
@@ -55,6 +57,14 @@ export class MapCamera {
   }
 
   reset() { this.animate(this.bounds(0, 0, this.size.width)); }
+
+  setProjection(size: { width: number; height: number }, rotate?: (x: number, y: number) => void) {
+    cancelAnimationFrame(this.frame);
+    this.size = size;
+    this.rotate = rotate;
+    this.target = this.bounds(0, 0, size.width);
+    this.show(this.target);
+  }
 
   step(direction: number, focus?: Point) {
     if (direction > 0 && focus && !this.canZoomOut) {
@@ -64,6 +74,7 @@ export class MapCamera {
   }
 
   reveal(point: Point) {
+    if (this.rotate) return;
     const { x, y, width, height } = this.target;
     if (point.x < x || point.x > x + width || point.y < y || point.y > y + height) this.recenter(point, width);
   }
@@ -75,6 +86,7 @@ export class MapCamera {
   private bounds(x: number, y: number, width: number): View {
     width = clamp(width, this.size.width / this.maxZoom, this.size.width);
     const height = width * this.size.height / this.size.width;
+    if (this.rotate) return { x: (this.size.width - width) / 2, y: (this.size.height - height) / 2, width, height };
     return { x: clamp(x, 0, this.size.width - width), y: clamp(y, 0, this.size.height - height), width, height };
   }
 
@@ -144,6 +156,7 @@ export class MapCamera {
     this.pointers.set(event.pointerId, next);
     const before = this.mapPoint(other ? center(previous, other) : previous);
     const after = this.mapPoint(other ? center(next, other) : next);
+    if (this.rotate) this.rotate(after.x - before.x, after.y - before.y);
     const anchor = this.fraction(after);
     const ratio = other ? Math.max(1, distance(previous, other)) / Math.max(1, distance(next, other)) : 1;
     const width = clamp(this.view.width * ratio, this.size.width / this.maxZoom, this.size.width);
@@ -164,7 +177,10 @@ export class MapCamera {
     const { x, y, width, height } = this.target;
     const directions: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
     const direction = directions[event.key];
-    if (direction) this.animate(this.bounds(x + direction[0] * width / 5, y + direction[1] * height / 5, width));
+    if (direction && this.rotate) {
+      this.rotate(-direction[0] * width / 5, -direction[1] * height / 5);
+      this.show(this.view);
+    } else if (direction) this.animate(this.bounds(x + direction[0] * width / 5, y + direction[1] * height / 5, width));
     else if (event.key === '+' || event.key === '=') this.step(1);
     else if (event.key === '-') this.step(-1);
     else if (event.key === 'Home') this.reset();

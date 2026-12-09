@@ -55,7 +55,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **World board playtest.** The same round engine now runs World and Asia Pacific. Tests cover every roster entry, both geometry levels, one movement and income cycle per entry, and map changes with existing reservations. The browser playthrough covers Vatican City by alias and keyboard marker, Cook Islands on a narrow screen, and a live World move into Italy.
 
-**Map controls and asset icons.** The practice map, country picker, and shared board use the same camera. Drag to pan, use a wheel or pinch to zoom, or use the keyboard and zoom buttons. A World browser playtest verified wheel zoom, drag without a selection change, keyboard reset, and a purchased complex appearing beside the Soldiers icon. Shared-board tests verify that the asset overlay uses owned or scouted data.
+**Map controls and asset icons.** The practice map, country picker, and shared board use the same camera. World opens as a rotatable globe with a flat-map toggle. Wheel, pinch, and keyboard zoom reach 96×. Close views draw individual units and structures with fixed-size glyphs, using only owned or scouted data. Globe tests cover hemisphere clipping and both spacecraft in the orbit preview.
 
 ## Stage 3 — Add admin and round controls
 

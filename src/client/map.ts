@@ -1,13 +1,16 @@
 import { hasCountry, mapCountries, mapCountry, neighbors, practiceMap, type CountryId, type LinkKind, type MapId } from '../game/board.ts';
 import type { Match } from '../game/rules.ts';
-import { iconPaths } from './icons.ts';
+import { icon, iconPaths } from './icons.ts';
 import { assetPins, visibleAssets, type MapContacts } from './map-assets.ts';
 import { MapCamera } from './map-camera.ts';
+import { globeRoute, globeVector } from './globe-projection.ts';
+import { globeView, WorldGlobe } from './world-globe.ts';
 
 type Geometry = { id: string; path: string; disputed?: boolean };
 type Route = { from: CountryId; to: CountryId; kind: LinkKind; queued?: boolean };
 
 const viewBoxes = { 'asia-pacific': { width: 960, height: 600 }, world: { width: 1440, height: 720 } };
+const globeCenter = `cx="${globeView.width / 2}" cy="${globeView.height / 2}"`;
 const geometryCache = new Map<string, Promise<Geometry[]>>();
 let mapCount = 0;
 
@@ -59,7 +62,16 @@ export class GameMap {
   private readonly assetPrefix = `map-asset-${mapCount}`;
   private readonly overview: Geometry[];
   private readonly camera: MapCamera;
-  private assetScale = 1;
+  private readonly globe = new WorldGlobe();
+  private globeMode = false;
+  private globeDirty = true;
+  private orbitPreview = false;
+  private frame = 0;
+  private shapes: SVGPathElement[] = [];
+  private anchors = new Map<CountryId, ReturnType<typeof globeVector>>();
+  private assets = new Map<CountryId, ReturnType<typeof visibleAssets>>();
+  private routes: Route[] = [];
+  private nodes: SVGElement[] = [];
   private detail: Geometry[] | null = null;
   private shown: Geometry[] | null = null;
   private state: { selection: CountryId | null; match: Match<string> | null; origin: CountryId | null;
@@ -77,10 +89,17 @@ export class GameMap {
     this.svg.innerHTML = `
       <defs><pattern id="${this.hatch}" width="5" height="5" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
         <path class="map-dispute-line" d="M0 0V5"/></pattern>${Object.entries(iconPaths).map(([name, path]) =>
-          `<g id="${this.assetPrefix}-${name}" class="map-asset-glyph">${path}</g>`).join('')}</defs>
+          `<g id="${this.assetPrefix}-${name}" class="map-asset-glyph">${path}</g>`).join('')}
+        <radialGradient id="${this.hatch}-ocean" cx="34%" cy="29%" r="73%"><stop offset="0" stop-color="#244563"/>
+          <stop offset=".72" stop-color="#142b40"/><stop offset="1" stop-color="#0d1929"/></radialGradient>
+        <radialGradient id="${this.hatch}-shade" cx="34%" cy="29%" r="73%"><stop offset=".5" stop-color="#030910" stop-opacity="0"/>
+          <stop offset="1" stop-color="#030910" stop-opacity=".48"/></radialGradient></defs>
+      <g class="globe-shell" aria-hidden="true"><circle ${globeCenter} r="${globeView.radius + 7}" class="globe-halo"/>
+        <circle ${globeCenter} r="${globeView.radius}" fill="url(#${this.hatch}-ocean)" class="globe-ocean"/></g>
       <g class="graticule" aria-hidden="true">${createGrid(map)}</g>
       <g class="map-background" aria-hidden="true"></g>
       <g class="map-land"></g><g class="map-disputes" aria-hidden="true"></g>
+      <circle class="globe-shade" ${globeCenter} r="${globeView.radius}" fill="url(#${this.hatch}-shade)" aria-hidden="true"/>
       <g class="ocean-labels" aria-hidden="true">${ocean}</g>
       <g class="map-routes" aria-hidden="true"></g>
       <g class="map-assets" aria-hidden="true"></g>
@@ -88,17 +107,75 @@ export class GameMap {
         const [x, y] = project(map, country.at);
         const offset = map === 'world' ? worldLabels[country.id] : labels[country.id];
         const marker = country.marker ? '<rect class="node-diamond" x="-4" y="-4" width="8" height="8" transform="rotate(45)"/>' : '<circle class="node-dot" r="3"/>';
+        this.anchors.set(country.id, globeVector(...country.at));
         const countryLabel = offset ? `<text class="map-label" x="${offset[0]}" y="${offset[1]}" aria-hidden="true">${mapLabel[country.id] ?? country.name}</text>` : '';
         const hit = map === 'world' ? (country.marker ? 6 : 4) : 12;
         return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}${countryLabel}</g>`;
-      }).join('')}</g>`;
+      }).join('')}</g><g class="globe-orbits" aria-hidden="true"></g>`;
+    this.nodes = [...this.svg.querySelectorAll<SVGElement>('.map-node')];
     this.camera = new MapCamera(svg, viewBoxes[map], () => this.cameraChanged());
     const resize = new ResizeObserver(() => {
       if (!svg.isConnected) resize.disconnect();
-      else this.scaleAssets();
+      else this.scheduleFrame();
     });
     resize.observe(svg);
+    if (map === 'world') this.mountWorldControls();
+    else this.drawGeometry();
+  }
+
+  private mountWorldControls() {
+    const tools = this.svg.parentElement?.querySelector('.map-tools');
+    if (!tools) { this.setGlobe(true); return; }
+    const projection = document.createElement('button');
+    const orbit = document.createElement('button');
+    const note = document.createElement('p');
+    for (const button of [projection, orbit]) {
+      button.type = 'button';
+      button.className = 'icon-button';
+      tools.append(button);
+    }
+    orbit.innerHTML = icon('orbital');
+    orbit.title = 'Orbit preview';
+    orbit.setAttribute('aria-label', 'Orbit preview');
+    note.className = 'orbit-note';
+    note.textContent = 'Orbit preview · Cannon III and Interceptor';
+    this.svg.parentElement!.append(note);
+    const sync = () => {
+      const label = this.globeMode ? 'Switch to flat map' : 'Switch to globe';
+      projection.innerHTML = icon(this.globeMode ? 'flatMap' : 'globe');
+      projection.title = label;
+      projection.setAttribute('aria-label', label);
+      orbit.setAttribute('aria-pressed', String(this.orbitPreview));
+      note.hidden = !this.orbitPreview;
+    };
+    projection.addEventListener('click', () => { this.setGlobe(!this.globeMode); sync(); });
+    orbit.addEventListener('click', () => {
+      if (!this.globeMode) this.setGlobe(true);
+      this.orbitPreview = !this.orbitPreview;
+      this.globe.previewOrbit(this.orbitPreview);
+      if (this.orbitPreview) this.camera.reset();
+      this.scheduleFrame();
+      sync();
+    });
+    this.setGlobe(true);
+    sync();
+  }
+
+  private setGlobe(active: boolean) {
+    this.globeMode = active;
+    this.orbitPreview = false;
+    this.globe.previewOrbit(false);
+    this.globeDirty = true;
+    this.shown = null;
+    this.svg.classList.toggle('world-globe', active);
+    if (active && this.state?.selection) this.globe.face(...mapCountry('world', this.state.selection).at);
+    this.camera.setProjection(active ? globeView : viewBoxes.world, active ? (x, y) => {
+      this.globe.rotate(x, y);
+      this.globeDirty = true;
+    } : undefined);
+    if (!active) this.svg.querySelector('.graticule')!.innerHTML = createGrid('world');
     this.drawGeometry();
+    this.scheduleFrame();
   }
 
   private drawGeometry() {
@@ -108,19 +185,30 @@ export class GameMap {
     const background: string[] = [];
     const playable: string[] = [];
     const disputes: string[] = [];
-    for (const { id, path, disputed } of geometry) {
-      if (hasCountry(this.map, id)) playable.push(`<path class="territory-shape" d="${path}" data-map-id="${id}" aria-hidden="true"/>`);
-      else background.push(`<path d="${path}"/>`);
-      if (disputed) disputes.push(`<path d="${path}" fill="url(#${this.hatch})"/>`);
-    }
+    geometry.forEach(({ id, path, disputed }, index) => {
+      const outline = `d="${this.globeMode ? '' : path}" data-outline="${index}"`;
+      if (hasCountry(this.map, id)) playable.push(`<path class="territory-shape" ${outline} data-map-id="${id}" aria-hidden="true"/>`);
+      else background.push(`<path ${outline}/>`);
+      if (disputed) disputes.push(`<path ${outline} fill="url(#${this.hatch})"/>`);
+    });
     this.svg.querySelector('.map-background')!.innerHTML = background.join('');
     this.svg.querySelector('.map-land')!.innerHTML = playable.join('');
     this.svg.querySelector('.map-disputes')!.innerHTML = disputes.join('');
+    this.shapes = [...this.svg.querySelectorAll<SVGPathElement>('[data-outline]')];
+    this.globeDirty = true;
     const state = this.state;
     if (state) this.update(state.selection, state.match, state.origin, state.rivals, state.targets, state.ruined, state.sight, state.contacts);
   }
 
   zoomBy(direction: number, selection: CountryId | null) {
+    if (this.globeMode) {
+      if (selection && direction > 0) {
+        this.globe.face(...mapCountry(this.map, selection).at);
+        this.globeDirty = true;
+      }
+      this.camera.step(direction);
+      return;
+    }
     const [x, y] = selection ? project(this.map, mapCountry(this.map, selection).at) : [];
     this.camera.step(direction, selection ? { x, y } : undefined);
   }
@@ -135,7 +223,6 @@ export class GameMap {
       this.detailed = detailed;
       this.svg.classList.toggle('map-zoomed', detailed);
       this.drawGeometry();
-      this.drawAssets();
       if (detailed && this.map === 'world' && !this.detail) {
         void fetchGeometry('world-detail').then(geometry => {
           this.detail = geometry;
@@ -143,34 +230,76 @@ export class GameMap {
         }).catch(() => {});
       }
     }
-    this.scaleAssets();
+    this.scheduleFrame();
     this.svg.dispatchEvent(new Event('mapviewchange'));
   }
 
-  private scaleAssets() {
-    if (!this.svg.clientWidth || !this.svg.clientHeight) return;
-    const scale = this.camera.unitsPerPixel;
-    if (scale === this.assetScale) return;
-    this.assetScale = scale;
-    for (const group of this.svg.querySelectorAll('.map-asset-icons')) group.setAttribute('transform', `scale(${scale})`);
+  private scheduleFrame() {
+    if (this.frame) return;
+    this.frame = requestAnimationFrame(() => {
+      this.frame = 0;
+      if (this.svg.isConnected) this.drawFrame();
+    });
   }
 
-  private drawAssets() {
+  private drawFrame() {
+    const scale = this.camera.unitsPerPixel;
+    if (this.globeMode && this.globeDirty && this.shown) {
+      const outlines = this.shown.map(geometry => this.globe.polygon(geometry));
+      for (const path of this.shapes) path.setAttribute('d', outlines[Number(path.dataset.outline)]);
+      this.svg.querySelector('.graticule path')!.setAttribute('d', this.globe.grid());
+      this.drawRoutes();
+      this.globeDirty = false;
+    }
+    for (const node of this.nodes) {
+      const point = this.position(node.dataset.mapId as CountryId);
+      node.toggleAttribute('hidden', point === null);
+      if (point) node.setAttribute('transform', `translate(${point.x} ${point.y}) scale(${scale})`);
+    }
+    this.drawAssets(scale);
+    this.svg.querySelector('.globe-orbits')!.innerHTML = this.orbitPreview ? this.globe.drawOrbit(this.assetPrefix, scale) : '';
+  }
+
+  private position(country: CountryId) {
+    if (this.globeMode) {
+      const point = this.globe.project(this.anchors.get(country)!);
+      return point.depth >= 0.025 ? point : null;
+    }
+    const [x, y] = project(this.map, mapCountry(this.map, country).at);
+    return { x, y };
+  }
+
+  private drawRoutes() {
+    this.svg.querySelector('.map-routes')!.innerHTML = this.routes.map(route => {
+      if (!this.globeMode) return routeLine(this.map, route);
+      const line = globeRoute(this.anchors.get(route.from)!, this.anchors.get(route.to)!);
+      return `<path class="map-route${route.queued ? ' queued' : ''}" d="${this.globe.line(line)}"/>`;
+    }).join('');
+  }
+
+  private drawAssets(scale: number) {
+    const view = this.camera.viewport;
+    this.svg.querySelector('.map-assets')!.innerHTML = [...this.assets].map(([id, assets]) => {
+      const point = this.position(id);
+      if (!point) return '';
+      const { x, y } = point;
+      const bounds = { left: (view.x - x) / scale, right: (view.x + view.width - x) / scale,
+        top: (view.y - y) / scale, bottom: (view.y + view.height - y) / scale };
+      const pins = assetPins(assets, this.assetPrefix, this.detailed || id === this.state?.selection, bounds);
+      return pins ? `<g transform="translate(${x} ${y}) scale(${scale})">${pins}</g>` : '';
+    }).join('');
+  }
+
+  private updateAssets() {
     const state = this.state;
     if (!state) return;
-    const summaries = new Map<CountryId, string>();
-    this.svg.querySelector('.map-assets')!.innerHTML = mapCountries(this.map).map(country => {
-      const assets = visibleAssets(country.id, state.match, state.contacts);
-      if (!assets.length) return '';
-      summaries.set(country.id, assets.map(({ count, name }) => `${count} ${name}`).join(', '));
-      const [x, y] = project(this.map, country.at);
-      return `<g transform="translate(${x} ${y})"><g class="map-asset-icons" transform="scale(${this.assetScale})">
-        ${assetPins(assets, this.assetPrefix, this.detailed || country.id === state.selection)}</g></g>`;
-    }).join('');
-    for (const node of this.svg.querySelectorAll<SVGElement>('.map-node')) {
+    this.assets.clear();
+    for (const node of this.nodes) {
       const id = node.dataset.mapId as CountryId;
       const country = mapCountry(this.map, id).name;
-      const detail = summaries.get(id);
+      const assets = visibleAssets(id, state.match, state.contacts);
+      if (assets.length) this.assets.set(id, assets);
+      const detail = assets.map(({ count, name }) => `${count} ${name}`).join(', ');
       const status = state.ruined?.has(id) ? ', ruined' : state.sight && !state.sight.has(id) ? ', unscouted' : '';
       const label = `${country}${status}${detail ? `, ${detail}` : ''}`;
       node.setAttribute('aria-label', label);
@@ -206,13 +335,18 @@ export class GameMap {
     const pendingRoutes = match?.orders.filter(order => order.from !== order.to).map(({ from, to, action }) => ({
       from, to, kind: action === 'sail' ? 'sea' as const : neighbors(from, this.map).find(link => link.id === to)?.kind ?? 'land', queued: true,
     })) ?? [];
-    this.svg.querySelector('.map-routes')!.innerHTML = [...routes, ...pendingRoutes].map(route => routeLine(this.map, route)).join('');
-    this.scaleAssets();
-    this.drawAssets();
+    this.routes = [...routes, ...pendingRoutes];
+    this.drawRoutes();
+    this.updateAssets();
     if (selectionChanged && selection) {
-      const [x, y] = project(this.map, mapCountry(this.map, selection).at);
-      this.camera.reveal({ x, y });
+      const point = this.position(selection);
+      const view = this.camera.viewport;
+      if (this.globeMode && (!point || point.x < view.x || point.x > view.x + view.width || point.y < view.y || point.y > view.y + view.height)) {
+        this.globe.face(...mapCountry(this.map, selection).at);
+        this.globeDirty = true;
+      } else if (point && !this.globeMode) this.camera.reveal(point);
     }
+    this.scheduleFrame();
   }
 }
 

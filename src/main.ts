@@ -20,7 +20,7 @@ const documentElement = <T extends HTMLElement = HTMLElement>(id: string) => doc
 const armyKinds: ArmyKind[] = ['soldiers', 'tanks', 'artillery'];
 const itemIds: ItemId[] = [...armyKinds, 'industry'];
 const catalogIcons: Partial<Record<keyof typeof normalCatalog | RichItemId, keyof typeof iconPaths>> = {
-  nuke: 'treasury', icbm: 'railgun', europePass: 'flag', commander: 'orders', orbital: 'globe', interceptor: 'aaa', revive: 'reset',
+  nuke: 'treasury', icbm: 'railgun', europePass: 'flag', commander: 'orders', revive: 'reset',
 };
 const initialCountry: CountryId = localMap === 'world' ? 'CAN' : 'JPN';
 const nameOf = (id: CountryId) => countryById[id].name;

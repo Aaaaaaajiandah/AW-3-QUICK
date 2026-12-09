@@ -22,6 +22,9 @@ const paths = {
   destroyers: '<path d="M3 14h18l-3 5H7zm5 0V9h8v5m-5-5V6"/>',
   submarines: '<path d="M4 14h16l2 2-2 3H4l-2-3zm5 0v-4h6v4m-3-4V7h4"/>',
   battleship: '<path d="M2 14h20l-4 5H6zm6 0V9h8v5m-4-5V6m4 5 5-2M8 11l-5-2"/>',
+  orbital: '<path d="M10 7h4v10h-4zm-7 2h5v6H3zm13 0h5v6h-5zM8 12h2m4 0h2m-5 8h2m-1-3v3M12 4v3"/>',
+  interceptor: '<path d="M12 3c2 3 4 6 4 9l-4 5-4-5c0-3 2-6 4-9Zm-4 7-4 5 4-1m8-4 4 5-4-1m-6 4-1 3m5-3 1 3"/>',
+  flatMap: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zm6-2v14m6-12v14"/>',
   globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
 } as const;
 

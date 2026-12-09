@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { assetPins, visibleAssets } from '../src/client/map-assets.ts';
+import { globePolygon, globeProjection, globeRings, globeVector } from '../src/client/globe-projection.ts';
+import { WorldGlobe, globeView } from '../src/client/world-globe.ts';
 import { findCountries, hasCountry, mapCountries, neighbors, type CountryId } from '../src/game/board.ts';
 import { railgunTargets } from '../src/game/railgun.ts';
 import { advanceDay, dailyIncome, queueMove, startMatch } from '../src/game/rules.ts';
@@ -91,6 +93,37 @@ test('country pins display owned and scouted assets while leaving hidden armies 
   assert.deepEqual(assets.map(({ glyph, count }) => [glyph, count]), [
     ['soldiers', 2], ['fighter', 1], ['shelter', 1], ['destroyers', 1],
   ]);
-  assert.match(assetPins(assets, 'test', false), /\+2/);
-  assert.match(assetPins(assets, 'test', true), /#test-shelter/);
+  const pins = assetPins(assets, 'test', true);
+  assert.equal([...pins.matchAll(/<use /g)].length, 5);
+  assert.equal([...pins.matchAll(/#test-soldiers/g)].length, 2);
+  assert.match(pins, /#test-shelter/);
+  assert.doesNotMatch(pins, /<text/);
+  const dozen = assetPins([{ glyph: 'soldiers', name: 'Soldiers', count: 12 }], 'test', false);
+  assert.equal([...dozen.matchAll(/<use /g)].length, 12);
+  assert.doesNotMatch(dozen, /<text/);
+  assert.equal(assetPins(assets, 'test', true, { left: 1000, right: 1100, top: 0, bottom: 40 }), '');
+});
+
+test('the World globe rotates the visible hemisphere and clips countries at its rim', () => {
+  const facing = globeProjection(0, 0, globeView);
+  assert.equal(facing(globeVector(0, 0)).depth, 1);
+  assert.equal(facing(globeVector(180, 0)).depth, -1);
+  assert.equal(facing(globeVector(90, 0)).x, globeView.width / 2 + globeView.radius);
+  const ring = [globeVector(80, -8), globeVector(100, -8), globeVector(100, 8), globeVector(80, 8)];
+  assert.match(globePolygon(ring, facing, globeView), /A317,317/);
+  assert.equal(globePolygon(ring, globeProjection(-90, 0, globeView), globeView), '');
+  const [west] = globeRings('M720,360L724,360L724,364Z');
+  assert.equal(facing(west[0]).x, globeView.width / 2);
+  assert.ok(facing(west[1]).x > globeView.width / 2);
+});
+
+test('the orbit preview draws both spacecraft on their tracks', () => {
+  const globe = new WorldGlobe();
+  globe.previewOrbit(true);
+  const orbit = globe.drawOrbit('fixture', 1);
+  assert.match(orbit, /#fixture-orbital/);
+  assert.match(orbit, /#fixture-interceptor/);
+  assert.equal([...orbit.matchAll(/class="orbit-track /g)].length, 2);
+  globe.previewOrbit(false);
+  assert.equal(globe.drawOrbit('fixture', 1), '');
 });

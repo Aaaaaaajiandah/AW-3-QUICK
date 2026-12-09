@@ -1,6 +1,6 @@
 # AW3 / Asian War 3
 
-AW3 has a 2D practice game and shared multiplayer on the 200-entry World board or the 19-country Asia Pacific board. The main **Map** tab opens World. Use the map buttons to switch between separate practice saves. Practice uses a manual **Advance day** control. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
+AW3 has a practice game and shared multiplayer on the 200-entry World board or the 19-country Asia Pacific board. The main **Map** tab opens the World globe. Use the map buttons to switch between separate practice saves. Practice uses a manual **Advance day** control. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
 
 The main **Shop** tab lists every item. Solo practice purchases are available for Soldiers, Tanks, Artillery, and Industrial Complexes. Select **Find in multiplayer** on an item to open its purchase controls once you join a running round. The controls show the price and any placement requirements. Items labeled **Coming in a later update** are catalog previews.
 
@@ -32,7 +32,7 @@ Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser f
 
 Country control appears on the shared map. Inspect a neighboring country to see its scouted units and structures. Ports and fleets reveal nearby waters, and a Destroyer can detect submarines in its own zone. A capture updates scouting and income at the day boundary.
 
-Drag the map to pan after zooming. Use the mouse wheel, pinch, or the zoom buttons. With the map focused, the arrow keys pan, `+` and `-` zoom, and `Home` resets the view. A country's icons show owned and scouted units and structures. Zoom in or select a country to see all of its available icons.
+Drag World to rotate the globe. The map toolbar can switch it to a flat map, which you can drag to pan. Use the wheel, pinch, or zoom buttons to get up to 96× magnification. With the map focused, use arrow keys to turn or pan, `+` and `-` to zoom, and `Home` to zoom out. A close view draws one full-size icon per visible unit or stationary structure. The **Orbit preview** button shows the planned Cannon III and Interceptor on their tracks above the globe.
 
 Open **Rich shop** to buy a $1B Europe Pass or a $10B ICBM. Ground moves and attacks into Türkiye require a pass unless you already control it. Türkiye remains available as a starting choice. An ICBM order targets one scouted rival ground stack of the selected unit type at the next day boundary.
 
