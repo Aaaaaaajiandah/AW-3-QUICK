@@ -15,6 +15,12 @@ const combine = (a: GlobeVector, b: GlobeVector, angle: number, radius: number):
 };
 
 type Orbit = { name: string; icon: 'orbital' | 'interceptor'; a: GlobeVector; b: GlobeVector; radius: number; phase: number };
+type Spacecraft = Orbit['icon'];
+
+export function orbitMarker(point: { x: number; y: number }, kind: Spacecraft, title: string, prefix: string, scale: number) {
+  return `<g class="orbit-unit ${kind}" transform="translate(${point.x} ${point.y}) scale(${scale})">
+    <title>${title}</title><circle r="16"/><svg x="-11" y="-11" width="22" height="22" viewBox="0 0 24 24"><use href="#${prefix}-${kind}"/></svg></g>`;
+}
 
 export class WorldGlobe {
   private longitude = 18;
@@ -62,6 +68,22 @@ export class WorldGlobe {
 
   private behind(point: GlobePoint) {
     return point.depth < 0 && Math.hypot(point.x - globeView.width / 2, point.y - globeView.height / 2) < globeView.radius;
+  }
+
+  liveOrbital(anchor: GlobeVector, kind: Spacecraft, title: string, prefix: string, scale: number) {
+    const base = this.view(anchor);
+    const altitude = kind === 'orbital' ? 1.17 : 1.26;
+    const raised: GlobeVector = [anchor[0] * altitude, anchor[1] * altitude, anchor[2] * altitude];
+    const elevated = this.view(raised);
+    if (this.behind(elevated)) return '';
+    const dx = elevated.x - base.x;
+    const dy = elevated.y - base.y;
+    const length = Math.hypot(dx, dy);
+    const offset = Math.max(42 * scale, Math.min(length, 86 * scale));
+    const point = base.depth < 0 ? elevated : length < 11 * scale ? { x: base.x, y: base.y - offset } :
+      { x: base.x + dx / length * offset, y: base.y + dy / length * offset };
+    const tether = kind === 'orbital' && base.depth >= 0 ? `<path class="orbit-track" d="M${base.x},${base.y}L${point.x},${point.y}"/>` : '';
+    return tether + orbitMarker(point, kind, title, prefix, scale);
   }
 
   drawOrbit(symbolPrefix: string, unitsPerPixel: number) {

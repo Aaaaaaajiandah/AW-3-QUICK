@@ -4,7 +4,7 @@ import { icon, iconPaths } from './icons.ts';
 import { assetPins, visibleAssets, type MapContacts } from './map-assets.ts';
 import { MapCamera } from './map-camera.ts';
 import { globeRoute, globeVector } from './globe-projection.ts';
-import { globeView, WorldGlobe } from './world-globe.ts';
+import { globeView, orbitMarker, WorldGlobe } from './world-globe.ts';
 
 type Geometry = { id: string; path: string; disputed?: boolean };
 type Route = { from: CountryId; to: CountryId; kind: LinkKind; queued?: boolean };
@@ -66,6 +66,7 @@ export class GameMap {
   private globeMode = false;
   private globeDirty = true;
   private orbitPreview = false;
+  private orbitalTime = 0;
   private frame = 0;
   private shapes: SVGPathElement[] = [];
   private anchors = new Map<CountryId, ReturnType<typeof globeVector>>();
@@ -257,7 +258,30 @@ export class GameMap {
       if (point) node.setAttribute('transform', `translate(${point.x} ${point.y}) scale(${scale})`);
     }
     this.drawAssets(scale);
-    this.svg.querySelector('.globe-orbits')!.innerHTML = this.orbitPreview ? this.globe.drawOrbit(this.assetPrefix, scale) : '';
+    this.drawOrbit(scale);
+  }
+
+  private drawOrbit(scale: number) {
+    const state = this.state?.contacts?.orbital;
+    const preview = this.orbitPreview ? this.globe.drawOrbit(this.assetPrefix, scale) : '';
+    const marker = (base: CountryId, kind: 'orbital' | 'interceptor', title: string) => {
+      const anchor = this.anchors.get(base);
+      if (!anchor) return '';
+      if (this.globeMode) return this.globe.liveOrbital(anchor, kind, title, this.assetPrefix, scale);
+      const [x, y] = project(this.map, mapCountry(this.map, base).at);
+      return orbitMarker({ x, y: y - 42 * scale }, kind, title, this.assetPrefix, scale);
+    };
+    const cannons = state?.contacts.map(({ base, yours }) => marker(base, 'orbital', `${yours ? 'Your ' : ''}Orbital Strike Cannon III`)).join('') ?? '';
+    const interceptors = state?.interceptions.filter(shot => shot.expiresAt > this.orbitalTime)
+      .map(({ base }) => marker(base, 'interceptor', 'Orbital Interceptor')).join('') ?? '';
+    this.svg.querySelector('.globe-orbits')!.innerHTML = preview + cannons + interceptors;
+  }
+
+  updateOrbitTime(elapsed: number) {
+    const changed = this.state?.contacts?.orbital?.interceptions.some(shot =>
+      (shot.expiresAt > elapsed) !== (shot.expiresAt > this.orbitalTime));
+    this.orbitalTime = elapsed;
+    if (changed) this.scheduleFrame();
   }
 
   private position(country: CountryId) {
@@ -299,7 +323,9 @@ export class GameMap {
       const country = mapCountry(this.map, id).name;
       const assets = visibleAssets(id, state.match, state.contacts);
       if (assets.length) this.assets.set(id, assets);
-      const detail = assets.map(({ count, name }) => `${count} ${name}`).join(', ');
+      const details = assets.map(({ count, name }) => `${count} ${name}`);
+      if (state.contacts?.orbital?.contacts.some(cannon => cannon.base === id)) details.push('Orbital Strike Cannon III');
+      const detail = details.join(', ');
       const status = state.ruined?.has(id) ? ', ruined' : state.sight && !state.sight.has(id) ? ', unscouted' : '';
       const label = `${country}${status}${detail ? `, ${detail}` : ''}`;
       node.setAttribute('aria-label', label);

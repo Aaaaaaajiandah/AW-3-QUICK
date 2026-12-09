@@ -252,7 +252,7 @@ final class Game(val data: GameData):
     val detail = if item == "commander" then "Unlocked in proposal mode for this round." else "Added to your inventory."
     completePurchase(updated, data.catalog(item), detail)
 
-  private def completePurchase(state: MatchState, product: ShopItem, detail: String): MatchState =
+  private[aw3] def completePurchase(state: MatchState, product: ShopItem, detail: String): MatchState =
     if product.price > state.treasury then throw RequestError(409, "Insufficient funds.")
     state.copy(treasury = state.treasury - product.price,
       events = GameEvent(state.day, s"${product.name} purchased", detail) +: state.events)

@@ -8,6 +8,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val initialOwners = round.ownership.view.mapValues(_.accountId).toMap
   private val owners = mutable.Map.from(initialOwners)
   private val ruined = mutable.Set.from(round.ruined)
+  private val losses = mutable.Map.from(round.losses)
+  private val cannons = mutable.Map.from(round.cannons.map(cannon => cannon.base -> cannon))
   private val garrisons = mutable.Map.from(round.garrisons)
   private val unoccupiedInstallations = mutable.Map.from(round.unoccupiedInstallations)
   private val orders = round.players.flatMap(player => player.state.orders.map(order => player.accountId -> order)).sortBy(_._2.id)
@@ -50,6 +52,10 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       guards.remove((id, country, army))
       available.remove((id, country, army))
     }
+    cannons.remove(country).foreach { cannon =>
+      val detail = Orbital.baseLostDetail(cannon, game.data)
+      cannon.affected.foreach(account => report(account, "Orbital cannon lost", detail))
+    }
 
   private def releaseWithoutSoldiers(country: String): Unit =
     owners.get(country).foreach { controller =>
@@ -89,6 +95,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         clearCountry(defender, target)
         owners.remove(target)
         ruined += target
+        losses(target) = CountryLoss(order.id, defender, defending.treasury)
         val detail = "The country was ruined and its structures and income were lost."
         report(attacker, s"$country ruined", detail)
         report(defender, s"$country ruined", detail)
@@ -322,4 +329,5 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),
-      ruined = ruined.toSet, garrisons = garrisons.toMap, unoccupiedInstallations = unoccupiedInstallations.toMap)
+      ruined = ruined.toSet, garrisons = garrisons.toMap, unoccupiedInstallations = unoccupiedInstallations.toMap,
+      losses = losses.toMap, cannons = round.cannons.filter(cannon => cannons.contains(cannon.base)))

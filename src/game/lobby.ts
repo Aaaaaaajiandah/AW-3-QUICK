@@ -31,6 +31,16 @@ export type TreasuryEntry = { day: number; description: string; amount: number; 
 export type CountryContact = {
   units: Record<RoundArmy, number>; industry: boolean; airDefense: boolean; hyperloop: boolean; shelter: boolean; railgun: boolean;
 };
+export type OrbitalView = {
+  capacity: number;
+  chargeDays: number;
+  responseMs: number;
+  contacts: { base: CountryId; yours: boolean }[];
+  cannons: { id: number; base: CountryId; phase: 'charging' | 'charged' | 'resolving' | 'reloading';
+    charges: number; readyAt: number; chargesOnReady: number; dueAt: number | null; targets: CountryId[] }[];
+  warnings: { id: number; base: CountryId; dueAt: number; targets: CountryId[]; eligible: boolean }[];
+  interceptions: { base: CountryId; expiresAt: number }[];
+};
 export type RoundView = {
   id: number;
   map: MapId;
@@ -40,6 +50,8 @@ export type RoundView = {
   dayMs: number;
   durationDays: number;
   activeMs: number;
+  orbital: OrbitalView;
+  revivals: { country: CountryId; loss: number; qualified: boolean }[];
   owners: Partial<Record<CountryId, string>>;
   match: Match<RoundOrderItem> | null;
   hyperloopEnabled: boolean;

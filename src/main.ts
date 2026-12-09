@@ -4,7 +4,7 @@ import {
   OPENING_TREASURY, purchase, purchaseProblem, queueMove, restorePracticeOccupation, startMatch, type ArmyKind, type ItemId, type Match,
 } from './game/rules.ts';
 import { normalCatalog } from './game/normal-shop.ts';
-import { pendingRichItems, richCatalog, type RichItemId } from './game/rich-shop.ts';
+import { richCatalog, type RichItemId } from './game/rich-shop.ts';
 import { icon, iconPaths } from './client/icons.ts';
 import { loadMap } from './client/map.ts';
 import { escapeHtml } from './client/dom.ts';
@@ -229,10 +229,8 @@ function renderShop() {
         <div class="shop-items">${shared.map(([id, item]) => renderItem(id, item, '', sharedBuy(id, item.name))).join('')}</div>
       </section>
       <section class="shop-section" aria-labelledby="rich-items"><h2 id="rich-items">Rich shop · Multiplayer</h2>
-        <div class="shop-items">${rich.map(([id, item]) => {
-          if (pendingRichItems.has(id as RichItemId)) return renderItem(id, item, 'Coming in a later update.');
-          return renderItem(id, item, id === 'hyperloop' ? 'Optional round setting.' : '', sharedBuy(id, item.name));
-        }).join('')}</div>
+        <div class="shop-items">${rich.map(([id, item]) => renderItem(id, item,
+          id === 'hyperloop' ? 'Optional round setting.' : '', sharedBuy(id, item.name))).join('')}</div>
       </section>
     </div>`;
 }

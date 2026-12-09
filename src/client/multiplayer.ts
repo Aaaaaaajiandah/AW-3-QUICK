@@ -1,6 +1,7 @@
 import { countryById, mapNames, type CountryId, type MapId } from '../game/board.ts';
 import type { AccountAccess, AccountSession, AdminAccess, AdminAction, LobbySnapshot, RoundAction, RoundPhase } from '../game/lobby.ts';
-import { escapeHtml } from './dom.ts';
+import { richCatalog } from '../game/rich-shop.ts';
+import { escapeHtml, timeLabel } from './dom.ts';
 import { money } from '../game/rules.ts';
 import { mountLobbyPicker } from './lobby-picker.ts';
 import { mountRoundBoard } from './round-board.ts';
@@ -36,18 +37,6 @@ const accessActions: Record<AdminAction | 'owner', string> = {
   invite: 'Invited admin', cancel: 'Canceled invitation', revoke: 'Revoked admin', accept: 'Accepted invitation', owner: 'Verified owner',
 };
 const freshLinkButton = '<button class="button secondary" type="button" data-account="fresh-link">Get fresh sign-in link</button>';
-
-function timeLabel(milliseconds: number) {
-  const total = Math.ceil(milliseconds / 1000);
-  const days = Math.floor(total / 86400);
-  const hours = Math.floor(total / 3600) % 24;
-  const minutes = Math.floor(total / 60) % 60;
-  const seconds = total % 60;
-  if (days) return `${days}d ${hours}h`;
-  if (hours) return `${hours}h ${minutes}m`;
-  if (minutes) return `${minutes}m ${seconds}s`;
-  return `${seconds}s`;
-}
 
 export function mountMultiplayer(root: HTMLElement, verification: string | null) {
   let visible = false;
@@ -172,6 +161,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       const active = round.activeMs + (round.phase === 'running' && connectionStatus === 'Live' ? performance.now() - receivedAt : 0);
       const remaining = Math.max(0, round.day * round.dayMs - active);
       target.textContent = `Day ${round.day} of ${round.durationDays} · ${timeLabel(remaining)} to next payout${round.phase === 'paused' ? ' when resumed' : ''}`;
+      board?.updateClock(active);
     }
   }
 
@@ -376,6 +366,8 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       strike: 'Strike queued for the next day.',
       icbm: 'ICBM queued for the next day.',
       railgun: 'Railgun shot queued for the next day.',
+      'orbital-launch': 'Orbital targets locked. The defenders’ response window is open.',
+      'orbital-intercept': 'Orbital interception complete. All pending strikes from the cannon were canceled.',
       redeploy: 'Recovery armies redeployed.',
       'commander-settings': 'Automatic orders enabled with your daily limits.',
       'commander-stop': 'Automatic orders stopped.',
@@ -421,6 +413,14 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       if (fields.type === 'strike') {
         const target = countryById[fields.to as CountryId];
         if (!target || !window.confirm(`Queue the strike on ${target.name}? A successful strike uses one inventory item.`)) return;
+      }
+      if (fields.type === 'orbital-launch') {
+        const targets = [fields.target, fields.secondTarget].filter(Boolean).map(id => countryById[id as CountryId].name);
+        if (!targets.length || !window.confirm(`Lock the orbital strike on ${targets.join(' and ')} and alert the defenders?`)) return;
+      }
+      if (fields.type === 'purchase' && fields.item === 'revive') {
+        const target = countryById[fields.country as CountryId];
+        if (!target || !window.confirm(`Pay ${money(richCatalog.revive.price)} to restore ${target.name} with one Soldiers army?`)) return;
       }
       if (fields.type === 'icbm') {
         const [to, army] = (fields.target ?? '').split('/');

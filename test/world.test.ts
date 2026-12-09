@@ -127,3 +127,16 @@ test('the orbit preview draws both spacecraft on their tracks', () => {
   globe.previewOrbit(false);
   assert.equal(globe.drawOrbit('fixture', 1), '');
 });
+
+test('live spacecraft show at a fixed screen size and disappear behind Earth', () => {
+  const globe = new WorldGlobe();
+  globe.face(0, 0);
+  const base = globeVector(0, 0);
+  const cannon = globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 0.25);
+  assert.match(cannon, /<path class="orbit-track"/);
+  assert.match(cannon, /scale\(0.25\)/);
+  assert.match(cannon, /#fixture-orbital/);
+  assert.match(globe.liveOrbital(base, 'interceptor', 'Interceptor', 'fixture', 1), /#fixture-interceptor/);
+  globe.face(180, 0);
+  assert.equal(globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 1), '');
+});

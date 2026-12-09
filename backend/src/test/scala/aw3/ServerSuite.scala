@@ -1,6 +1,9 @@
 package aw3
 
+import java.net.URI
+import java.net.http.{HttpClient, HttpRequest, HttpResponse}
 import java.nio.file.{Files, Path}
+import java.time.Duration
 import munit.FunSuite
 import scala.concurrent.{Await, Future, Promise}
 import scala.concurrent.ExecutionContext.Implicits.global
@@ -1276,5 +1279,192 @@ final class ServerSuite extends FunSuite:
       assert(reopened.tick())
       assert(!snapshot("match")("commander")("automatic").bool)
       assertEquals(snapshot("match")("commander")("log").arr.size, 2)
+    }
+  }
+
+  test("orbital salvos warn only affected defenders and an interception at the deadline cancels both targets once") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 950_000_000_000L))
+      var rounds = new Rounds(db, game, now, 60_000)
+      val ownerSession = verified(accounts, host, "Owner")
+      val firstSession = verified(accounts, "one@bsd48.org", "First")
+      val owner = accounts.session(Some(ownerSession)).get
+      val first = accounts.session(Some(firstSession)).get
+      val second = accounts.session(Some(verified(accounts, "two@bsd48.org", "Second"))).get
+      val observer = accounts.session(Some(verified(accounts, "observer@bsd48.org", "Observer"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(first, 1, Some("MYS"))
+      rounds.reserve(second, 1, Some("NZL"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def view(player: Account) = rounds.lobby(player)("round")
+      def orbital(player: Account) = view(player)("orbital")
+      def buy(item: String, country: String) = Obj("type" -> "purchase", "item" -> item, "country" -> country)
+      def cannon = orbital(owner)("cannons")(0)
+      def fire(targets: String*) = Obj("type" -> "orbital-launch", "cannon" -> cannon("id"), "targets" -> Arr.from(targets))
+      val client = HttpClient.newHttpClient()
+      def submit(session: String, requestId: String, fields: Obj): Unit =
+        Using.resource(new Web(db, accounts, rounds, data, Path.of("../dist"), 0, Some(origin))) { app =>
+          app.start()
+          val body = Obj.from(fields.obj ++ Obj("roundId" -> "1", "requestId" -> requestId).obj)
+          val request = HttpRequest.newBuilder(URI.create(s"http://127.0.0.1:${app.addressPort}/api/round/command"))
+            .timeout(Duration.ofSeconds(5)).header("Origin", origin).header("Content-Type", "application/json")
+            .header("Cookie", s"aw3_session=$session")
+            .POST(HttpRequest.BodyPublishers.ofString(ujson.write(body))).build()
+          val response = client.send(request, HttpResponse.BodyHandlers.ofString())
+          assertEquals(response.statusCode(), 200, response.body())
+        }
+      val buyCannon = buy("orbital", "SGP")
+      rounds.play(owner, 1, "place-cannon", buyCannon)
+      rounds.play(owner, 1, "place-cannon", buyCannon)
+      status(409)(rounds.play(owner, 1, "duplicate-base", buyCannon))
+      status(409)(rounds.play(second, 1, "foreign-base", buyCannon))
+      assertEquals(cannon("phase").str, "charging")
+      assertEquals(view(owner)("treasuryHistory")(0)("amount").num.toLong, -300_000_000_000L)
+      status(409)(rounds.play(owner, 1, "early-launch", fire("MYS")))
+      assert(orbital(second)("contacts").arr.isEmpty)
+      time += 120_000
+      assert(rounds.tick())
+      assertEquals(cannon("charges").num.toInt, 1)
+      status(400)(rounds.play(owner, 1, "too-many-targets", fire("MYS", "NZL")))
+      time += 60_000
+      assert(rounds.tick())
+      assertEquals(cannon("charges").num.toInt, 2)
+      status(400)(rounds.play(owner, 1, "repeated-target", fire("MYS", "MYS")))
+      val fireBoth = fire("MYS", "NZL")
+      rounds.play(owner, 1, "launch-pair", fireBoth)
+      rounds.play(owner, 1, "launch-pair", fireBoth)
+      val warning = orbital(first)("warnings")(0)
+      assertEquals(warning("targets"), Arr("MYS"))
+      assertEquals(orbital(second)("warnings")(0)("targets"), Arr("NZL"))
+      assertEquals(orbital(second)("contacts")(0)("base").str, "SGP")
+      assert(orbital(observer)("warnings").arr.isEmpty)
+      assert(orbital(observer)("contacts").arr.isEmpty)
+      val intercept = Obj("type" -> "orbital-intercept", "salvo" -> warning("id"))
+      status(409)(rounds.play(owner, 1, "intercept-own-salvo", intercept))
+      time += 5_000
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 120_000
+      rounds = new Rounds(db, game, now, 60_000)
+      assert(!rounds.tick())
+      assertEquals(view(first)("activeMs").num.toLong, 185_000L)
+      assertEquals(orbital(first)("warnings")(0), warning)
+      status(409)(rounds.play(first, 1, "intercept-paused", intercept))
+      rounds.manage(owner, 1, "resume", 30, "")
+      time += 10_000
+      assert(!rounds.tick())
+      val simultaneous = Vector(first, second).map { defender => Future {
+        try
+          rounds.play(defender, 1, "intercept-pair", intercept)
+          Some(defender)
+        catch case RequestError(409, _) => None
+      }}
+      val paid = Await.result(Future.sequence(simultaneous), 5.seconds).flatten
+      assertEquals(paid.size, 1)
+      rounds.play(paid.head, 1, "intercept-pair", intercept)
+      assertEquals(Vector(first, second).map(defender =>
+        view(defender)("treasuryHistory").arr.count(_("amount").num.toLong == -150_000_000_000L)).sum, 1)
+      assert(orbital(owner)("cannons").arr.isEmpty)
+      assert(orbital(second)("warnings").arr.isEmpty)
+      assertEquals(orbital(second)("interceptions")(0)("base").str, "SGP")
+      status(409)(rounds.play(second, 1, "second-intercept", intercept))
+      time += 5_000
+      assert(!rounds.tick())
+      assert(view(second)("ruined").arr.isEmpty)
+
+      submit(ownerSession, "replacement-cannon", buyCannon)
+      rounds.play(first, 1, "build-shelter", buy("shelter", "MYS"))
+      rounds.play(first, 1, "build-industry", buy("industry", "MYS"))
+      time += 180_000
+      assert(rounds.tick())
+      submit(ownerSession, "second-orbital-salvo", Obj("type" -> "orbital-launch", "cannon" -> cannon("id").num.toLong.toString,
+        "target" -> "MYS", "secondTarget" -> "NZL"))
+      val secondWarning = orbital(first)("warnings")(0)
+      time += 15_001
+      status(409)(rounds.play(first, 1, "expired-intercept", Obj("type" -> "orbital-intercept", "salvo" -> secondWarning("id"))))
+      assert(!rounds.tick())
+      assertEquals(view(first)("ruined").arr.map(_.str).toSet, Set("MYS", "NZL"))
+      assertEquals(cannon("phase").str, "reloading")
+      status(409)(rounds.play(owner, 1, "fire-while-reloading", fire("MYS")))
+      assert(view(first)("match")("recovery").obj.isEmpty)
+      assertEquals(view(first)("income")("payout").num.toLong, 0L)
+      assert(view(first)("owners").obj.valuesIterator.forall(_.str != "First"))
+      assert(view(observer)("revivals").arr.isEmpty)
+      val claim = view(first)("revivals")(0)
+      assert(claim("qualified").bool)
+      val revive = Obj("type" -> "purchase", "item" -> "revive", "country" -> "MYS", "loss" -> claim("loss"))
+      status(409)(rounds.play(second, 1, "revive-wrong-owner", revive))
+      submit(firstSession, "revive-last-country", Obj("type" -> "purchase", "item" -> "revive", "country" -> "MYS",
+        "loss" -> claim("loss").num.toLong.toString))
+      rounds.play(first, 1, "revive-last-country", revive)
+      status(409)(rounds.play(first, 1, "repeat-claim", revive))
+      val recovered = view(first)
+      assertEquals(recovered("owners")("MYS").str, "First")
+      assertEquals(recovered("ruined"), Arr("NZL"))
+      assertEquals(recovered("match")("territories")("MYS")("soldiers").num.toInt, 1)
+      assert(!recovered("match")("territories")("MYS")("industry").bool)
+      assertEquals(recovered("income")("payout").num.toLong, data.dailyIncome)
+      assertEquals(recovered("treasuryHistory").arr.count(_("amount").num.toLong == -300_000_000_000L), 1)
+      assert(recovered("revivals").arr.isEmpty)
+      time += 60_000
+      assert(rounds.tick())
+      assertEquals(cannon("charges").num.toInt, 1)
+    }
+  }
+
+  test("losing the last garrison cancels a pending orbital salvo before its deadline") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data.copy(openingTreasury = 305_000_000_000L)), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("BRA"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def snapshot(player: Account) = rounds.lobby(player)("round")
+      rounds.play(owner, 1, "place-cannon", Obj("type" -> "purchase", "item" -> "orbital", "country" -> "SGP"))
+      time += 175_000
+      assert(rounds.tick())
+      val id = snapshot(owner)("orbital")("cannons")(0)("id")
+      rounds.play(owner, 1, "salvo", Obj("type" -> "orbital-launch", "cannon" -> id, "targets" -> Arr("BRA")))
+      rounds.play(owner, 1, "abandon-base", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
+      time += 5_000
+      assert(rounds.tick())
+      assert(!snapshot(owner)("owners").obj.contains("SGP"))
+      assert(snapshot(owner)("orbital")("cannons").arr.isEmpty)
+      assert(snapshot(rival)("orbital")("warnings").arr.isEmpty)
+      time += 11_000
+      assert(!rounds.tick())
+      assert(snapshot(rival)("ruined").arr.isEmpty)
+      assert(snapshot(rival)("match")("events").arr.exists(_("title").str == "Orbital cannon lost"))
+    }
+  }
+
+  test("a nuke records revival qualification before payout and later wealth cannot qualify the old loss") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data.copy(openingTreasury = 305_000_000_000L)), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.manage(owner, 1, "start", 30, "")
+      rounds.play(rival, 1, "spend-before-loss", Obj("type" -> "purchase", "item" -> "shelter", "country" -> "MYS"))
+      rounds.play(owner, 1, "buy-nuke", Obj("type" -> "purchase", "item" -> "nuke"))
+      rounds.play(owner, 1, "strike-nuke", Obj("type" -> "strike", "to" -> "MYS"))
+      time += 60_000
+      assert(rounds.tick())
+      val claim = rounds.lobby(rival)("round")("revivals")(0)
+      assert(!claim("qualified").bool)
+      db.update("UPDATE rounds SET state = json_set(state, '$.players[1].match.treasury', 400000000000) WHERE id = 1")
+      status(409)(rounds.play(rival, 1, "unqualified-revive",
+        Obj("type" -> "purchase", "item" -> "revive", "country" -> "MYS", "loss" -> claim("loss"))))
+      assertEquals(rounds.lobby(rival)("round")("ruined"), Arr("MYS"))
     }
   }

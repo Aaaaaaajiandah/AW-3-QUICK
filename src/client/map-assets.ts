@@ -1,12 +1,13 @@
 import type { CountryId } from '../game/board.ts';
-import type { CountryContact } from '../game/lobby.ts';
+import type { CountryContact, OrbitalView } from '../game/lobby.ts';
 import { normalCatalog, shipName } from '../game/normal-shop.ts';
 import type { Match } from '../game/rules.ts';
 import { richCatalog } from '../game/rich-shop.ts';
 import type { Fleet, Ship } from '../game/sea.ts';
 import { iconPaths } from './icons.ts';
 
-export type MapContacts = { land: Partial<Record<CountryId, CountryContact>>; sea: Fleet };
+export type MapContacts = { land: Partial<Record<CountryId, CountryContact>>; sea: Fleet;
+  orbital?: Pick<OrbitalView, 'contacts' | 'interceptions'> };
 type Asset = { glyph: keyof typeof iconPaths; name: string; count: number };
 const units = ['soldiers', 'tanks', 'artillery', 'fighter', 'ac130'] as const;
 const structures = ['industry', 'airDefense', 'shelter', 'hyperloop', 'railgun'] as const;

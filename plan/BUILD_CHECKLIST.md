@@ -109,14 +109,16 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [x] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
 - [x] Implement the auto-commander shop item with proposals, optional auto-orders, a player-set daily budget and action limit, a stop control, and one action log. Validate orders through the normal rules.
 - [x] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
-- [ ] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
-- [ ] Add the $150B Orbital Interceptor. Verify purchases are restricted to the charged response window and that a successful intercept removes the cannon and cancels all pending shots from it.
-- [ ] Add Country Revive using the recorded $300B pre-loss wealth qualification and the agreed fee rule. Verify restored ownership, starter army and income, including the defeated player's last country.
-- [ ] Test simultaneous strike, intercept, pause and revive orders. Verify expired windows, interrupted charges, one-time outcomes and replayed inputs.
+- [x] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
+- [x] Add the $150B Orbital Interceptor. Verify purchases are restricted to the charged response window and that a successful intercept removes the cannon and cancels all pending shots from it.
+- [x] Add Country Revive using the recorded $300B pre-loss wealth qualification and a $300B revival fee. Verify restored ownership, starter army and income, including the defeated player's last country.
+- [x] Test multi-target strikes, competing interceptions at the deadline, pause and restart, canceled salvos, and replayed revival claims.
 
 **Exit check.** A staging scenario covers a multi-target orbital strike, a successful interception and a valid country revival. Economy playtests measure time to each price tier.
 
 **Local rich-shop tests.** The shop lists all nine items and supports purchases of the ICBM, Europe Pass and optional Hyperloop. Scala tests cover private inventory, a pass expiring with its round, competing orders for the same stack, an ICBM resolving once after pause and restart, and Hyperloop income through capture and ruin. A stack is one ground-army type stationed in a scouted rival country. Hyperloop is opt-in for newly started rounds.
+
+**Local orbital and revival tests.** The World globe shows owned and scouted cannons, cannons targeting the viewer, and recent interceptions visible to the participants. Local tests cover charge limits, targeting privacy, an interception at the exact deadline, both strikes in a salvo, destruction after an expired window, cancellation on loss of the base, and early and duplicate requests. A successful revival restores one Soldiers army and resumes base income. Craters from saves made before loss tracking have no recorded qualification.
 
 **Fallout Shelter tests.** A $20B shelter protects up to 20 stationed ground armies. A server test filled every slot, resolved a nuke after pause and restart, and redeployed survivors once from the private recovery pool. The V1 survival chance has a deterministic rules test, and the design leaves V1 availability open for a legacy scenario.
 

@@ -8,7 +8,7 @@ import java.util.Locale
 import java.util.concurrent.{Executors, LinkedBlockingQueue, TimeUnit}
 import scala.collection.mutable
 import scala.util.control.NonFatal
-import ujson.{Null, Obj, Str, Value}
+import ujson.{Arr, Null, Obj, Str, Value}
 
 final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData, staticRoot: Path, port: Int,
     publicOrigin: Option[String] = None, bind: String = "127.0.0.1") extends AutoCloseable:
@@ -104,6 +104,20 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
       val mount = text(body,"mount")
       if mount != "country" && mount != "battleship" then throw RequestError(400, "Choose a Railgun Turret mount.")
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> "railgun", "mount" -> mount)
+    case "purchase" if text(body,"item") == "orbital" =>
+      Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> "orbital")
+    case "purchase" if text(body,"item") == "revive" =>
+      Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> "revive",
+        "loss" -> jsonNumber(positive(field(body,"loss"), "country loss ID")))
+    case "orbital-launch" =>
+      val first = country(field(body,"target"))
+      val second = field(body,"secondTarget") match
+        case Null | Str("") => None
+        case value => Some(country(value))
+      Obj("type" -> "orbital-launch", "cannon" -> jsonNumber(positive(field(body,"cannon"), "orbital cannon ID")),
+        "targets" -> Arr.from(Vector(first) ++ second))
+    case "orbital-intercept" =>
+      Obj("type" -> "orbital-intercept", "salvo" -> jsonNumber(positive(field(body,"salvo"), "orbital response ID")))
     case "purchase" if data.countryShopItem(text(body,"item")) =>
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> text(body,"item"))
     case "strike" => Obj("type" -> "strike", "to" -> country(field(body,"to")))
@@ -252,7 +266,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
       case "/api/lobby/reservation" | "/api/round/admin" | "/api/round/command" =>
         finishedIntro(account)
         val id = positive(field(body,"roundId"), "round ID")
-        if rounds.tick() then publish(snapshot = true)
+        if path != "/api/round/command" && rounds.tick() then publish(snapshot = true)
         path match
           case "/api/lobby/reservation" =>
             val chosen = if body.obj.get("country").contains(Null) then None else Some(country(field(body,"country")))
@@ -268,7 +282,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
           case _ =>
             val requestId = text(body,"requestId")
             if !RequestPattern.matches(requestId) then throw RequestError(400, "Invalid request ID.")
-            rounds.play(account, id, requestId, roundCommand(body))
+            rounds.play(account, id, requestId, roundCommand(body), () => publish(snapshot = true))
         publish(snapshot = true)
         Reply(200, rounds.lobby(account))
       case _ => throw RequestError(404, "Endpoint not found.")
