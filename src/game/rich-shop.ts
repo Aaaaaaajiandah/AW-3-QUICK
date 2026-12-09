@@ -1,6 +1,8 @@
+export const shelterRules = { capacity: 20, nuke: 75, orbitalV1: 50, railgun: 30 } as const;
+
 export const richCatalog = {
   icbm: { name: 'ICBM', price: 10_000_000_000, description: 'One use against a scouted rival ground stack. Choose a country and one army type. The country remains intact.' },
-  shelter: { name: 'Fallout Shelter', price: 20_000_000_000, description: 'Protects up to 20 ground armies stationed in an owned country.' },
+  shelter: { name: 'Fallout Shelter', price: 20_000_000_000, description: `Automatically shelters up to ${shelterRules.capacity} stationed ground armies, starting with Tanks, then Artillery, then Soldiers. A sheltered army has a ${shelterRules.nuke}% chance to survive a nuke.` },
   europePass: { name: 'Europe Pass', price: 1_000_000_000, description: 'Permits your ground armies to enter Türkiye by an ordinary move or attack for this round.' },
   railgun: { name: 'Railgun Turret', price: 30_000_000_000, description: 'Mounts in an owned country or on a Battleship. Targets up to four eligible armies within four map links.' },
   commander: { name: 'ChatGPT', price: 100_000_000, description: 'Enables order suggestions and optional automatic orders within player-set limits.' },

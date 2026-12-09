@@ -18,7 +18,7 @@ private[aw3] final class RoundVisibility(round: Round, accountId: Long, data: Ga
       val ground = data.groundStats.keysIterator.map(kind => kind -> Num(territory.armies(kind)))
       val air = data.airSupport.keysIterator.map(kind => kind -> Num(territory.aircraft.getOrElse(kind, Vector.empty).size))
       country -> Obj("units" -> Obj.from(ground ++ air), "industry" -> territory.industry, "airDefense" -> territory.airDefense,
-        "hyperloop" -> territory.hyperloop)
+        "hyperloop" -> territory.hyperloop, "shelter" -> territory.shelter)
   })
 
   def garrisons: Obj =

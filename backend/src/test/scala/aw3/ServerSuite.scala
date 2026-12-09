@@ -216,12 +216,15 @@ final class ServerSuite extends FunSuite:
       rounds.reserve(account, 1, Some("JPN"))
       rounds.manage(account, 1, "start", 30, "")
       db.update("""UPDATE rounds SET state = json_remove(state, '$.map', '$.players[0].match.map',
-        '$.players[0].match.territories.JPN.artillery') WHERE id = 1""")
-      val round = rounds.lobby(account)("round")
+        '$.players[0].match.territories.JPN.artillery', '$.shelterSeed', '$.players[0].match.recovery') WHERE id = 1""")
+      val round = new Rounds(db, new Game(data), now, 60_000).lobby(account)("round")
       assertEquals(round("map").str, "asia-pacific")
       assertEquals(round("match")("territories").obj.size, 19)
       assertEquals(round("match")("treasury").num.toLong, 5_000_000_000L)
       assertEquals(round("match")("territories")("JPN")("artillery").num.toInt, 0)
+      assert(round("match")("recovery").obj.isEmpty)
+      assert(!round.obj.contains("shelterSeed"))
+      assert(db.one("SELECT json_extract(state, '$.shelterSeed') FROM rounds WHERE id = 1")(_.getString(1)).exists(_.nonEmpty))
     }
   }
 
@@ -916,12 +919,12 @@ final class ServerSuite extends FunSuite:
     status(409)(game.purchase(max, "KOR", "hyperloop", hyperloopEnabled = true))
   }
 
-  test("enabled Hyperloop survives restart, transfers on capture and stops paying after ruin") {
+  test("Hyperloop and Fallout Shelter survive restart, transfer on capture and are destroyed on ruin") {
     var time = 1_000_000L
     val now = () => time
     Using.resource(new Database(":memory:")) { db =>
       val accounts = new Accounts(db, now, Some(host))
-      val game = new Game(data.copy(openingTreasury = 100_000_000_000L))
+      val game = new Game(data.copy(openingTreasury = 120_000_000_000L))
       val rounds = new Rounds(db, game, now, 60_000, enableHyperloop = true)
       val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
       val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
@@ -930,6 +933,7 @@ final class ServerSuite extends FunSuite:
       rounds.manage(owner, 1, "start", 30, "")
       def buy(country: String, item: String) = Obj("type" -> "purchase", "item" -> item, "country" -> country)
       rounds.play(rival, 1, "install-station", buy("MYS", "hyperloop"))
+      rounds.play(rival, 1, "install-shelter", buy("MYS", "shelter"))
       rounds.play(rival, 1, "install-complex", buy("MYS", "industry"))
       rounds.play(rival, 1, "buy-nuke", Obj("type" -> "purchase", "item" -> "nuke"))
       rounds.play(owner, 1, "buy-tanks", buy("SGP", "tanks"))
@@ -937,11 +941,13 @@ final class ServerSuite extends FunSuite:
       val reopened = new Rounds(db, game, now, 60_000)
       val installed = reopened.lobby(rival)("round")
       assert(installed("hyperloopEnabled").bool)
+      assert(installed("match")("territories")("MYS")("shelter").bool)
       assertEquals(installed("income")("payout").num.toLong, 1_100_000_000L)
       time += 60_000
       assert(reopened.tick())
       val captured = reopened.lobby(owner)("round")
       assert(captured("match")("territories")("MYS")("hyperloop").bool)
+      assert(captured("match")("territories")("MYS")("shelter").bool)
       assertEquals(captured("income")("activeStations").num.toInt, 1)
       assertEquals(captured("treasuryHistory")(0)("amount").num.toLong, 1_650_000_000L)
       assertEquals(reopened.lobby(rival)("round")("income")("activeStations").num.toInt, 0)
@@ -950,7 +956,102 @@ final class ServerSuite extends FunSuite:
       assert(reopened.tick())
       val after = reopened.lobby(owner)("round")
       assert(!after("match")("territories")("MYS").obj.contains("hyperloop"))
+      assert(!after("match")("territories")("MYS").obj.contains("shelter"))
       assertEquals(after("income")("activeStations").num.toInt, 0)
       assertEquals(after("treasuryHistory")(0)("amount").num.toLong, 500_000_000L)
+    }
+  }
+
+  test("Fallout Shelter caps occupancy and rolls deterministically for each supported hit") {
+    val rules = data.shelter
+    val stationed = Territory(true, 10, 12, false, artillery = 6,
+      aircraft = Map("fighter" -> Vector(1), "ac130" -> Vector(1)), shelter = true)
+    val threatened = Map("soldiers" -> 10, "tanks" -> 12, "artillery" -> 6, "fighter" -> 1, "ac130" -> 1)
+    assertEquals(rules.protectedArmies(stationed), Vector("tanks" -> 12, "artillery" -> 6, "soldiers" -> 2))
+    assertEquals(rules.protectedArmies(stationed.copy(shelter = false)), Vector.empty)
+    assertEquals(rules.protectedArmies(stationed.copy(soldiers = 0, tanks = 0, artillery = 0)), Vector.empty)
+    assertEquals((rules.nuke, rules.orbitalV1, rules.railgun), (75, 50, 30))
+
+    val expected = Vector(
+      ShelterHit.Nuke -> Map("tanks" -> 10, "artillery" -> 4, "soldiers" -> 2),
+      ShelterHit.OrbitalV1 -> Map("tanks" -> 6, "artillery" -> 2, "soldiers" -> 2),
+      ShelterHit.Railgun -> Map("tanks" -> 3, "artillery" -> 3, "soldiers" -> 1))
+    for (hit, survivors) <- expected do
+      assertEquals(rules.survivors(stationed, threatened, hit, "pilot", 2, "MYS"), survivors)
+      assertEquals(rules.survivors(stationed, threatened.toVector.reverse.toMap, hit, "pilot", 2, "MYS"), survivors)
+    val certain = rules.copy(railgun = 100)
+    assertEquals(certain.survivors(stationed, Map("soldiers" -> 4), ShelterHit.Railgun, "pilot", 2, "MYS"), Map("soldiers" -> 2))
+    assertEquals(certain.survivors(stationed, Map("tanks" -> 4), ShelterHit.Railgun, "pilot", 2, "MYS"), Map("tanks" -> 4))
+  }
+
+  test("Fallout Shelter saves eligible armies to private recovery once and redeployment uses the existing army stack") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 100_000_000_000L))
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val defender = accounts.session(Some(verified(accounts, "defender@bsd48.org", "Defender"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(defender, 1, Some("THA"))
+      rounds.manage(owner, 1, "start", 30, "")
+      db.update("UPDATE rounds SET state = json_set(state, '$.shelterSeed', ?) WHERE id = 1", "pilot")
+      rounds.play(defender, 1, "claim-malaysia", Obj("type" -> "move", "from" -> "THA", "to" -> "MYS", "army" -> "soldiers"))
+      time += 60_000
+      assert(rounds.tick())
+      def purchase(country: String, item: String) = Obj("type" -> "purchase", "country" -> country, "item" -> item)
+      val shelter = purchase("MYS", "shelter")
+      status(409)(rounds.play(owner, 1, "foreign-shelter", shelter))
+      rounds.play(defender, 1, "place-shelter", shelter)
+      rounds.play(defender, 1, "place-shelter", shelter)
+      status(409)(rounds.play(defender, 1, "second-shelter", shelter))
+      val installed = rounds.lobby(defender)("round")
+      assert(installed("match")("territories")("MYS")("shelter").bool)
+      assertEquals(installed("treasuryHistory")(0)("amount").num.toLong, -20_000_000_000L)
+      assert(rounds.lobby(owner)("round")("countryContacts")("MYS")("shelter").bool)
+      for (army, count) <- Vector("tanks" -> 12, "artillery" -> 6, "soldiers" -> 9); index <- 1 to count do
+        rounds.play(defender, 1, s"place-$army-$index", purchase("MYS", army))
+      rounds.play(defender, 1, "place-complex", purchase("MYS", "industry"))
+      rounds.play(owner, 1, "buy-nuke", Obj("type" -> "purchase", "item" -> "nuke"))
+      val strike = Obj("type" -> "strike", "to" -> "MYS")
+      rounds.play(owner, 1, "strike-malaysia", strike)
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 90_000
+
+      val reopened = new Rounds(db, game, now, 60_000)
+      assert(!reopened.tick())
+      assert(reopened.lobby(defender)("round")("match")("recovery").obj.isEmpty)
+      reopened.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(reopened.tick())
+      assert(!reopened.tick())
+      reopened.play(owner, 1, "strike-malaysia", strike)
+      val resolved = reopened.lobby(defender)("round")
+      val survived = Obj("tanks" -> 10, "artillery" -> 4, "soldiers" -> 2)
+      assertEquals(resolved("match")("recovery"), survived)
+      assertEquals(resolved("ruined"), Arr("MYS"))
+      val malaysia = resolved("match")("territories")("MYS")
+      assert(!malaysia.obj.contains("shelter"))
+      assert(!malaysia("industry").bool)
+      assertEquals(malaysia("soldiers").num.toInt, 0)
+      assertEquals(resolved("treasuryHistory")(0)("amount").num.toLong, 500_000_000L)
+      assertEquals(resolved("match")("events").arr.count(_("title").str == "Fallout Shelter in Malaysia"), 1)
+      val opposingView = reopened.lobby(owner)("round")
+      assert(opposingView("match")("recovery").obj.isEmpty)
+      assert(!opposingView("match")("events").arr.exists(_("title").str == "Fallout Shelter in Malaysia"))
+
+      def redeploy(country: String, count: Int) = Obj("type" -> "redeploy", "country" -> country, "army" -> "tanks", "count" -> count)
+      status(409)(reopened.play(defender, 1, "ruined-redeployment", redeploy("MYS", 4)))
+      status(409)(reopened.play(defender, 1, "rival-redeployment", redeploy("SGP", 4)))
+      status(409)(reopened.play(defender, 1, "overdraw-pool", redeploy("THA", 11)))
+      status(409)(reopened.play(defender, 1, "empty-redeployment", redeploy("THA", 0)))
+      reopened.play(defender, 1, "redeploy-tanks", redeploy("THA", 4))
+      reopened.play(defender, 1, "redeploy-tanks", redeploy("THA", 4))
+      val after = new Rounds(db, game, now, 60_000).lobby(defender)("round")
+      assertEquals(after("match")("recovery")("tanks").num.toInt, 6)
+      assertEquals(after("match")("territories")("THA")("tanks").num.toInt, 4)
+      assertEquals(after("match")("treasury"), resolved("match")("treasury"))
+      reopened.play(defender, 1, "order-redeployed-tank", Obj("type" -> "defend", "from" -> "THA", "army" -> "tanks"))
     }
   }

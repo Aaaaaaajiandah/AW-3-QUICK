@@ -105,6 +105,9 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     case "strike" => Obj("type" -> "strike", "to" -> country(field(body,"to")))
     case "icbm" if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> "icbm", "to" -> country(field(body,"to")), "army" -> text(body,"army"))
+    case "redeploy" if data.groundStats.contains(text(body,"army")) =>
+      Obj("type" -> "redeploy", "country" -> country(field(body,"country")), "army" -> text(body,"army"),
+        "count" -> jsonNumber(positive(field(body,"count"), "army count", Int.MaxValue)))
     case action @ ("move" | "attack" | "support") if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> action, "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
     case "support" if data.airSupport.contains(text(body,"army")) || data.shipStats.contains(text(body,"army")) =>

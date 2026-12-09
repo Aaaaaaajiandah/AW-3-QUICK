@@ -372,6 +372,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       sail: 'Sailing queued for the next day.', engage: 'Engagement queued for the next day.',
       strike: 'Strike queued for the next day.',
       icbm: 'ICBM queued for the next day.',
+      redeploy: 'Recovery armies redeployed.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
   }

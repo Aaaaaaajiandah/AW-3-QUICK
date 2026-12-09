@@ -1,13 +1,14 @@
 package aw3
 
 import java.text.Collator
-import java.util.Locale
+import java.util.{Locale, UUID}
 import ujson.{Arr, Null, Obj, Value}
 
 final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
     completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
-    ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false):
+    ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false,
+    shelterSeed: String = ""):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
@@ -33,7 +34,10 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
 
   db.transaction {
     if db.one("SELECT id FROM rounds LIMIT 1")(_.getLong(1)).isEmpty then createLobby()
-    else initializeTreasury(current(), "Balance when ledger tracking began")
+    else
+      val round = current()
+      initializeTreasury(round, "Balance when ledger tracking began")
+      if round.shelterSeed.isEmpty then save(round.copy(shelterSeed = UUID.randomUUID().toString))
   }
 
   private def initializeTreasury(round: Round, description: String): Unit =
@@ -63,12 +67,14 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "ruined" -> Arr.from(round.ruined.toVector.sorted),
     "garrisons" -> Obj.from(round.garrisons.iterator.map((country, count) => country -> ujson.Num(count))),
     "hyperloopEnabled" -> round.hyperloopEnabled,
+    "shelterSeed" -> round.shelterSeed,
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
       "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
   )
 
   private def createLobby(): Round =
-    val round = Round(0, "world", 0, "lobby", defaultDayMs, 30, 0, 0, None, 1, Vector.empty)
+    val round = Round(0, "world", 0, "lobby", defaultDayMs, 30, 0, 0, None, 1, Vector.empty,
+      shelterSeed = UUID.randomUUID().toString)
     db.update("INSERT INTO rounds (state) VALUES (?)", ujson.write(encode(round)))
     round.copy(id = db.one("SELECT last_insert_rowid()")(_.getLong(1)).get)
 
@@ -86,7 +92,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
       json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet),
       json.get("garrisons").fold(Map.empty[String, Int])(_.obj.iterator.map((country, count) => country -> count.num.toInt).toMap),
-      json.get("hyperloopEnabled").exists(_.bool))
+      json.get("hyperloopEnabled").exists(_.bool), json.get("shelterSeed").fold("")(_.str))
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -259,6 +265,10 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
                 purchased.treasury - player.state.treasury, purchased.treasury)
               (purchased, round.nextOrderId)
             case "cancel" => (game.cancel(player.state, command("order").num.toLong), round.nextOrderId)
+            case "redeploy" =>
+              val country = command("country").str
+              if round.ruined.contains(country) then throw RequestError(409, "Choose an intact country you control.")
+              (game.redeploy(player.state, country, command("army").str, command("count").num.toInt), round.nextOrderId)
             case "strike" =>
               val target = command("to").str
               if round.ruined.contains(target) || !round.ownership.get(target).exists(_.accountId != account.id) then

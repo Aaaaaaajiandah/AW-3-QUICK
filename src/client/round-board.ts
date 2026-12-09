@@ -1,7 +1,7 @@
 import { countriesWithin, countryById, findCountries, hasCountry, mapCountries, mapCountry, neighbors, type CountryId, type MapId } from '../game/board.ts';
 import { type RoundView } from '../game/lobby.ts';
 import { airSupport, isAircraft, normalCatalog, roundPurchaseProblem, type RoundArmy, type RoundItemId } from '../game/normal-shop.ts';
-import { hyperloopLimit, richCatalog, type RichItemId } from '../game/rich-shop.ts';
+import { hyperloopLimit, richCatalog, shelterRules, type RichItemId } from '../game/rich-shop.ts';
 import { artillerySupport, availableArmies, defendBonus, groundStats, money,
   type ArmyKind, type ArmyOrderAction, type RoundOrderAction } from '../game/rules.ts';
 import { isShip } from '../game/sea.ts';
@@ -58,6 +58,10 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       <summary>Rich shop</summary>
       <div class="round-inventory-content"></div>
     </details>
+    <details class="round-inventory" data-recovery hidden>
+      <summary>Recovery pool</summary>
+      <div class="round-inventory-content"></div>
+    </details>
     <details class="treasury-ledger" hidden>
       <summary>Treasury ledger</summary>
       <p class="account-detail" data-income-calculation hidden></p>
@@ -80,6 +84,8 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   const inventoryContent = inventory.querySelector<HTMLElement>('.round-inventory-content')!;
   const richShop = root.querySelector<HTMLDetailsElement>('[data-rich-shop]')!;
   const richContent = richShop.querySelector<HTMLElement>('.round-inventory-content')!;
+  const recovery = root.querySelector<HTMLDetailsElement>('[data-recovery]')!;
+  const recoveryContent = recovery.querySelector<HTMLElement>('.round-inventory-content')!;
   const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
   const transactions = ledger.querySelector<HTMLTableSectionElement>('tbody')!;
   const incomeCalculation = ledger.querySelector<HTMLElement>('[data-income-calculation]')!;
@@ -216,7 +222,8 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         `<div><span>${normalCatalog[kind].name}</span><strong>${contact.units[kind]}</strong></div>`).join('')}
         <div><span>Industrial Complex</span><strong>${contact.industry ? 'Active' : 'None'}</strong></div>
         <div><span>Triple A guns</span><strong>${contact.airDefense ? 'Active' : 'None'}</strong></div>
-        ${contact.hyperloop ? '<div><span>Hyperloop Station</span><strong>Installed</strong></div>' : ''}</section>`;
+        ${contact.hyperloop ? '<div><span>Hyperloop Station</span><strong>Installed</strong></div>' : ''}
+        ${contact.shelter ? '<div><span>Fallout Shelter</span><strong>Installed</strong></div>' : ''}</section>`;
       else if (!sight.has(selection)) panel.innerHTML = heading + '<p class="country-detail">Unscouted · Stationed forces and structures are hidden.</p>';
       else panel.innerHTML = heading + `<p class="country-detail">Neutral garrison · ${round.garrisons[selection] ?? 0}</p>`;
       return;
@@ -229,6 +236,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const { match } = round;
     const open = round.phase === 'running';
     const hasAirfield = round.airfields.includes(country.id);
+    const sheltered = Math.min(shelterRules.capacity, groundArmies.reduce((count, kind) => count + (territory[kind] ?? 0), 0));
     const itemOptions = items.map(item => `<option value="${item}" ${item === selectedItem ? 'selected' : ''}>${normalCatalog[item].name} — ${money(normalCatalog[item].price)}</option>`).join('');
     const aircraftFacts = aircraft.map(kind => {
       const days = territory.aircraft?.[kind] ?? [];
@@ -243,6 +251,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         <div><span>Industrial Complex</span><strong>${territory.industry ? 'Active' : 'Available slot'}</strong></div>
         <div><span>Triple A guns</span><strong>${territory.airDefense ? 'Active' : 'Available slot'}</strong></div>
         ${territory.hyperloop ? '<div><span>Hyperloop Station</span><strong>Installed</strong></div>' : ''}
+        ${territory.shelter ? `<div><span>Fallout Shelter</span><strong>${sheltered} / ${shelterRules.capacity} sheltered</strong></div>` : ''}
         ${hasAirfield ? `<div><span>Airfield</span><strong>Active</strong></div>${aircraftFacts}` : ''}</div>
       ${open ? `<form class="account-form compact-form" data-form="round-command" data-purchase-form>
         <input type="hidden" name="type" value="purchase"><input type="hidden" name="country" value="${country.id}">
@@ -290,7 +299,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
           <option value="">Choose a target</option>${targets.map(({ id, name: label }) =>
             `<option value="${id}" ${id === selected ? 'selected' : ''}>${label}</option>`).join('')}
         </select></label>
-        <p class="account-detail">At the next day boundary, a successful strike removes the country from play along with its stationed units, structures, and income.</p>
+        <p class="account-detail">At the next day boundary, a successful strike ruins the country and destroys its structures. Ground armies in a Fallout Shelter can survive.</p>
         <button class="button primary" type="submit">Review strike</button>
       </form>` : running && count > queued ? '<p class="account-detail">No eligible rival countries.</p>' : ''}`;
   }
@@ -304,13 +313,15 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     let problem = '';
     let placement = '';
     place.value = selection ?? '';
-    place.disabled = item !== 'hyperloop';
-    if (item === 'hyperloop') {
+    const placedInCountry = item === 'hyperloop' || item === 'shelter';
+    place.disabled = !placedInCountry;
+    if (placedInCountry) {
       const territory = selection && match.territories[selection];
-      if (!round.hyperloopEnabled) problem = 'Disabled for this round.';
+      if (item === 'hyperloop' && !round.hyperloopEnabled) problem = 'Disabled for this round.';
       else if (!territory || !territory.owned) problem = 'Select a country you control.';
-      else if (territory.hyperloop) problem = 'This country already has a Hyperloop Station.';
-      else if (round.income && round.income.activeStations >= hyperloopLimit) problem = `Limit of ${hyperloopLimit} active stations reached.`;
+      else if (item === 'shelter' && territory.shelter) problem = 'This country already has a Fallout Shelter.';
+      else if (item === 'hyperloop' && territory.hyperloop) problem = 'This country already has a Hyperloop Station.';
+      else if (item === 'hyperloop' && round.income && round.income.activeStations >= hyperloopLimit) problem = `Limit of ${hyperloopLimit} active stations reached.`;
       else if (selection) placement = ` Placement in ${name(selection)}.`;
     } else if (item === 'europePass') {
       if (!hasCountry(map, 'TUR')) problem = 'Türkiye is outside this round’s map.';
@@ -320,6 +331,43 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (!problem && match.treasury < product.price) problem = 'Insufficient funds.';
     form.querySelector<HTMLElement>('[data-rich-preview]')!.textContent = `${product.description}${placement}${problem ? ` ${problem}` : ''}`;
     form.querySelector<HTMLButtonElement>('button')!.disabled = Boolean(problem);
+  }
+
+  function updateRecoveryCount(form: HTMLFormElement) {
+    const army = form.querySelector<HTMLSelectElement>('[name="army"]')!.value as ArmyKind;
+    const field = form.querySelector<HTMLInputElement>('[name="count"]')!;
+    const available = round?.match?.recovery?.[army] ?? 0;
+    field.max = String(available);
+    field.value = String(Math.min(available, Number(field.value) || 1));
+  }
+
+  function drawRecovery(view: RoundView) {
+    const pool = view.match?.recovery;
+    const available = groundArmies.filter(kind => (pool?.[kind] ?? 0) > 0);
+    recovery.hidden = available.length === 0;
+    if (recovery.hidden) {
+      recoveryContent.replaceChildren();
+      return;
+    }
+    const total = available.reduce((count, kind) => count + (pool?.[kind] ?? 0), 0);
+    recovery.querySelector('summary')!.textContent = `Recovery pool · ${total}`;
+    const owned = mapCountries(map).filter(({ id }) => view.match?.territories[id]?.owned && !ruined.has(id));
+    const previousArmy = recoveryContent.querySelector<HTMLSelectElement>('[name="army"]')?.value;
+    const previousCountry = recoveryContent.querySelector<HTMLSelectElement>('[name="country"]')?.value ?? selection;
+    const previousCount = recoveryContent.querySelector<HTMLInputElement>('[name="count"]')?.valueAsNumber || 1;
+    recoveryContent.innerHTML = `<p class="account-detail">${available.map(kind => `${normalCatalog[kind].name} · ${pool?.[kind]}`).join(' · ')}</p>
+      ${owned.length === 0 ? '<p class="account-detail">An intact country under your control is required to redeploy these armies.</p>' : ''}
+      ${view.phase === 'running' && owned.length > 0 ? `<form class="account-form compact-form" data-form="round-command">
+        <input type="hidden" name="type" value="redeploy">
+        <label>Army type<select name="army">${available.map(kind =>
+          `<option value="${kind}" ${kind === previousArmy ? 'selected' : ''}>${normalCatalog[kind].name} (${pool?.[kind]})</option>`).join('')}</select></label>
+        <label>Armies to redeploy<input type="number" name="count" min="1" step="1" value="${previousCount}" required></label>
+        <label>Redeploy to<select name="country">${owned.map(({ id, name: label }) =>
+          `<option value="${id}" ${id === previousCountry ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+        <button class="button primary" type="submit">Redeploy armies</button>
+      </form>` : ''}`;
+    const form = recoveryContent.querySelector('form');
+    if (form) updateRecoveryCount(form);
   }
 
   function drawRichShop(view: RoundView) {
@@ -366,6 +414,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     activity.hidden = !match;
     drawInventory(round);
     drawRichShop(round);
+    drawRecovery(round);
     if (!match || !income) return;
     const stats = [['treasury', 'Treasury', money(match.treasury)], ['income', 'Daily income', money(income.payout)], ['orders', 'Orders queued', String(match.orders.length)]] as const;
     summary.innerHTML = stats.map(([key, label, value]) => `<div class="summary-stat"><span>${icon(key)}</span><div><span>${label}</span><strong>${value}</strong></div></div>`).join('');
@@ -429,6 +478,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (!(field instanceof HTMLSelectElement) || !field.form) return;
     if (field.name === 'item') updateRichPurchase(field.form);
     if (field.name === 'target' && field.value) choose(field.value.split('/')[0] as CountryId);
+  });
+  recoveryContent.addEventListener('change', event => {
+    const field = event.target;
+    if (field instanceof HTMLSelectElement && field.name === 'army' && field.form) updateRecoveryCount(field.form);
+    if (field instanceof HTMLSelectElement && field.name === 'country') choose(field.value as CountryId);
   });
   panel.addEventListener('change', event => {
     const field = event.target;

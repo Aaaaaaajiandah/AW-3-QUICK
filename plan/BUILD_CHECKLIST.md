@@ -91,7 +91,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Naval playtest.** Destroyers, Submarines, and Battleships deploy from owned ports. World has 86 port zones and Asia Pacific has 13. Two browser sessions verified purchase, sailing into rival waters, local submarine detection, and an engagement. Server tests cover landlocked deployment rejection, repeat purchases, canceled orders after ship loss, and Battleship support during a coastal capture.
 
-**Inventory playtest.** All 11 normal items are available at their planned prices. The **Your countries** picker tracks intact holdings. Two browser sessions verified the $50B inventory purchase, target preview and confirmation, one-use resolution, and the ruined map state with zero income after reload. The Scala server keeps the item reserved until the next running day boundary. A second order against a country ruined earlier in the same resolution returns its item to available inventory. Server tests cover retries, cancellation, pauses, restarts, blocked land orders, and offshore fleets staying in their sea zone. Shelter survival and Country Revive remain Stage 5 work.
+**Inventory playtest.** All 11 normal items are available at their planned prices. The **Your countries** picker tracks intact holdings. Two browser sessions verified the $50B inventory purchase, target preview and confirmation, one-use resolution, and the ruined map state with zero income after reload. The Scala server keeps the item reserved until the next running day boundary. A second order against a country ruined earlier in the same resolution returns its item to available inventory. Server tests cover retries, cancellation, pauses, restarts, blocked land orders, and offshore fleets staying in their sea zone.
 
 **Scouting playtest.** The public board shows country control and ruined status. Each player sees stationed forces and structures from their own countries, neighboring countries, and coasts where they have ships. Ports and fleets reveal nearby waters. Three verified browser sessions confirmed that a capture reveals new units and ships, transfers an Industrial Complex, and pays the new owner $1.5B for two countries and the complex. The former owner lost scouting and received $0. The capture and updated view persisted after reconnect. Server tests reject stale ground, air, and sea targets and verify that two simultaneous purchases competing for the same balance produce one debit.
 
@@ -101,7 +101,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 - [x] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility. Label entries whose gameplay is pending.
 - [x] Implement ICBM as an abstract board action against one scouted rival ground stack. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
-- [ ] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival outcomes. Verify full capacity, eligibility and the recovery pool.
+- [x] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival rules. Verify full capacity, eligibility and the recovery pool.
 - [ ] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
 - [ ] Implement the ChatGPT auto-commander with proposals, optional auto-orders, player-set budget, clear stop control and one action log. Validate all orders through the normal rules.
 - [x] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
@@ -113,6 +113,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 **Exit check.** A staging scenario covers a multi-target orbital strike, a successful interception and a valid country revival. Economy playtests measure time to each price tier.
 
 **Local rich-shop tests.** The shop lists all nine items and supports purchases of the ICBM, Europe Pass and optional Hyperloop. Scala tests cover private inventory, a pass expiring with its round, competing orders for the same stack, an ICBM resolving once after pause and restart, and Hyperloop income through capture and ruin. A stack is one ground-army type stationed in a scouted rival country. Hyperloop is opt-in for newly started rounds.
+
+**Fallout Shelter tests.** A $20B shelter protects up to 20 stationed ground armies. A server test filled every slot, resolved a nuke after pause and restart, and redeployed survivors once from the private recovery pool. The V1 and railgun survival chances have deterministic rules tests. Live railgun integration is tracked in the Railgun Turret item, and the design leaves V1 availability open for a legacy scenario.
 
 ## Stage 6 — Produce assets and optional 3D aiming
 

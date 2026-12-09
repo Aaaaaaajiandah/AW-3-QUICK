@@ -50,17 +50,29 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       available.remove((id, country, army))
     }
 
-  private def strike(attacker: Long, target: String): Unit =
+  private def strike(attacker: Long, order: Order): Unit =
+    val target = order.to
     val country = game.data.label(target)
     owners.get(target).filter(_ != attacker) match
       case Some(defender) if states(attacker).nukes > 0 =>
         states(attacker) = states(attacker).copy(nukes = states(attacker).nukes - 1)
+        val defending = states(defender)
+        val territory = defending.territories(target)
+        val threatened = kinds.map(army => army -> territory.armies(army)).toMap
+        val survivors = game.data.shelter.survivors(territory, threatened, ShelterHit.Nuke, round.shelterSeed, order.id, target)
+        val recovery = (defending.recovery.toVector ++ survivors).groupMapReduce(_._1)(_._2)(_ + _)
+        states(defender) = defending.copy(recovery = recovery)
         clearCountry(defender, target)
         owners.remove(target)
         ruined += target
-        val detail = "The country was removed from play along with its stationed units, structures, and income."
+        val detail = "The country was ruined and its structures and income were lost."
         report(attacker, s"$country ruined", detail)
         report(defender, s"$country ruined", detail)
+        val count = survivors.valuesIterator.sum
+        if territory.shelter then
+          val outcome = if count == 0 then "No armies survived in the Fallout Shelter."
+            else s"$count ${if count == 1 then "army" else "armies"} survived and joined your recovery pool."
+          report(defender, s"Fallout Shelter in $country", outcome)
       case _ =>
         report(attacker, s"Strike on $country canceled", "The country was no longer eligible. The item is available in inventory.")
 
@@ -188,7 +200,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     if strike > shield then
       val prior = states(attacker)
       val moved = game.move(prior, order, next.day, blocked = false)
-      val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop)
+      val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop,
+        shelter = defending.shelter)
       states(attacker) = moved.copy(territories = moved.territories.updated(order.to, captured),
         events = prior.events)
       clearCountry(defender, order.to)
@@ -236,7 +249,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       order.action match
         case "move" | "attack" => execute(id, order)
         case "sail" | "engage" => naval.execute(id, order)
-        case "strike" => strike(id, order.to)
+        case "strike" => strike(id, order)
         case "icbm" => icbm(id, order)
         case _ => ()
     }
