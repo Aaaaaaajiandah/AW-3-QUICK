@@ -101,7 +101,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     db.update("INSERT INTO round_actions (round_id,action,actor,at) VALUES (?,?,?,?)", round.id, action, actor, at)
 
   private def ended(round: Round, at: Long): Round = round.copy(phase = "ended", runningSince = None, activeMs = round.elapsed(at),
-    players = round.players.map(player => player.copy(state = player.state.copy(orders = Vector.empty))))
+    players = round.players.map(player => player.copy(state = player.state.copy(orders = Vector.empty,
+      commander = player.state.commander.map(_.copy(automatic = false))))))
 
   def tick(at: Long = now()): Boolean =
     val due = db.one("""SELECT json_extract(state,'$.phase'), json_extract(state,'$.activeMs'), json_extract(state,'$.runningSince'),
@@ -115,8 +116,9 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       if round.phase != "running" || days <= round.completedDays then false
       else
         val settled = (round.completedDays until days).foldLeft(round) { (state, _) =>
-          val next = new DayOrders(state, game).resolve()
-          val priorBalances = state.players.iterator.map(p => p.accountId -> p.state.treasury).toMap
+          val scheduled = runCommanders(state)
+          val next = new DayOrders(scheduled, game).resolve()
+          val priorBalances = scheduled.players.iterator.map(p => p.accountId -> p.state.treasury).toMap
           next.players.foreach { player =>
             val balance = player.state.treasury
             recordTreasury(round.id, player.accountId, s"income:${next.completedDays}", next.completedDays,
@@ -179,6 +181,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           Obj("base" -> jsonNumber(base), "activeStations" -> stations, "payout" -> jsonNumber(payout))
         },
         "airfields" -> Arr.from(round.players.map(_.country)),
+        "commanderProposals" -> Arr.from(visibility.viewer.toVector.filter(state => state.commander.nonEmpty && round.phase == "running")
+          .flatMap(state => Commander.proposals(round, state, game).take(3).map(_.encode))),
         "ruined" -> Arr.from(round.ruined.toVector.sorted),
         "visibility" -> Obj("land" -> Arr.from(visibility.land.toVector.sorted), "sea" -> Arr.from(visibility.sea.toVector.sorted)),
         "countryContacts" -> visibility.countryContacts,
@@ -197,6 +201,57 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     val visible = new RoundVisibility(round, accountId, game.data).land.contains(country)
     if !visible || !game.data.groundStats.contains(army) || round.ruined.contains(country) then 0
     else round.ownership.get(country).filter(_.accountId != accountId).fold(0)(_.state.territories(country).armies(army))
+
+  private def queueOrder(round: Round, player: Player, order: Order): MatchState =
+    val rival = round.ownership.get(order.to).exists(_.accountId != player.accountId)
+    val contests = order.action == "attack" || order.action == "raid"
+    if (order.action == "move" || contests || order.action == "support") && round.ruined.contains(order.to) then
+      throw RequestError(409, "This country is ruined.")
+    if order.action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Occupy or Attack only.")
+    if contests && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
+    if order.action == "support" && player.state.territories.get(order.to).exists(_.owned) then
+      throw RequestError(409, "Choose a country outside your control for support.")
+    if game.data.shipStats.contains(order.army) then
+      if order.action == "engage" && !new RoundVisibility(round, player.accountId, game.data).seaContacts.contains(order.from) then
+        throw RequestError(409, "There is no visible opposing ship in this sea zone.")
+      game.queueFleet(player.state, order)
+    else game.queue(player.state, order)
+
+  private def commanderState(state: MatchState): CommanderState =
+    state.commander.getOrElse(throw RequestError(409, "Unlock the auto-commander in the Rich shop first."))
+
+  private def applyProposal(round: Round, player: Player, proposal: CommanderProposal, automatic: Boolean,
+      eventKey: String): (MatchState, Long) =
+    val commander = commanderState(player.state)
+    val (updated, nextOrder) = if proposal.action == "purchase" then
+      val purchased = game.purchase(player.state, proposal.from, proposal.kind)
+      val description = s"${game.data.unitName(proposal.kind)} · ${game.data.label(proposal.from)} · Auto-commander"
+      recordTreasury(round.id, player.accountId, eventKey, round.day, description,
+        purchased.treasury - player.state.treasury, purchased.treasury)
+      (purchased, round.nextOrderId)
+    else
+      val order = Order(round.nextOrderId, proposal.from, proposal.to, proposal.kind, proposal.action)
+      (queueOrder(round, player, order), round.nextOrderId + 1)
+    (updated.copy(commander = Some(commander.record(round.day, automatic, proposal.description))), nextOrder)
+
+  private def runCommanders(round: Round): Round =
+    var scheduled = round
+    for player <- round.players; settings <- player.state.commander if settings.automatic do
+      var remaining = settings.budget
+      var index = 0
+      var active = true
+      while active && index < settings.actions do
+        val currentPlayer = scheduled.players.find(_.accountId == player.accountId).get
+        Commander.proposals(scheduled, currentPlayer.state, game).find(_.cost <= remaining) match
+          case None => active = false
+          case Some(proposal) =>
+            val (updated, nextOrder) = applyProposal(scheduled, currentPlayer, proposal, true,
+              s"commander:${round.day}:$index")
+            scheduled = scheduled.copy(nextOrderId = nextOrder,
+              players = scheduled.players.map(p => if p.accountId == player.accountId then p.copy(state = updated) else p))
+            remaining -= proposal.cost
+            index += 1
+    scheduled
 
   def manage(account: Account, expected: Long, action: String, duration: Int, map: String): Unit =
     val at = now()
@@ -254,9 +309,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       prior match
         case Some(raw) => if ujson.read(raw) != command then throw RequestError(409, "This request ID already belongs to another action.")
         case None =>
-          if round.phase != "running" then throw RequestError(409, "Orders and purchases require a running round.")
+          val actionType = command("type").str
+          if round.phase != "running" && !(round.phase == "paused" && actionType == "commander-stop") then
+            throw RequestError(409, "Orders and purchases require a running round.")
           val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
-          val (state, nextOrder) = command("type").str match
+          val (state, nextOrder) = actionType match
             case "purchase" =>
               val item = command("item").str
               val (purchased, placement) =
@@ -276,6 +333,20 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
               val country = command("country").str
               if round.ruined.contains(country) then throw RequestError(409, "Choose an intact country you control.")
               (game.redeploy(player.state, country, command("army").str, command("count").num.toInt), round.nextOrderId)
+            case "commander-settings" =>
+              val settings = commanderState(player.state)
+              val budget = command("budget").num.toLong
+              val actions = command("actions").num.toInt
+              if budget < 0 || actions < 1 || actions > Commander.maxActions then throw RequestError(400, "Choose a valid budget and daily action limit.")
+              (player.state.copy(commander = Some(settings.copy(automatic = true, budget = budget, actions = actions))), round.nextOrderId)
+            case "commander-stop" =>
+              val settings = commanderState(player.state)
+              (player.state.copy(commander = Some(settings.copy(automatic = false))), round.nextOrderId)
+            case "commander-accept" =>
+              commanderState(player.state)
+              val proposal = Commander.proposals(round, player.state, game).take(3).find(_.id == command("proposal").str)
+                .getOrElse(throw RequestError(409, "This proposal is no longer available. Review the updated suggestions."))
+              applyProposal(round, player, proposal, false, s"purchase:$requestId")
             case "strike" =>
               val target = command("to").str
               if round.ruined.contains(target) || !round.ownership.get(target).exists(_.accountId != account.id) then
@@ -294,24 +365,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
               val mount = if command("mount").str == "battleship" then Game.RailgunBattleship else "railgun"
               val order = Order(round.nextOrderId, command("from").str, target, mount, "railgun", Some(army), command("count").num.toInt)
               (game.queueRailgun(player.state, order, targets), round.nextOrderId + 1)
-            case action @ ("move" | "attack" | "defend" | "support" | "sail" | "engage") =>
+            case action @ ("move" | "attack" | "raid" | "defend" | "support" | "sail" | "engage") =>
               val origin = command("from").str
               val destination = if action == "defend" || action == "engage" then origin else command("to").str
-              val rival = round.ownership.get(destination).exists(_.accountId != account.id)
-              if (action == "move" || action == "attack" || action == "support") && round.ruined.contains(destination) then
-                throw RequestError(409, "This country is ruined.")
-              if action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Attack to contest it.")
-              if action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
-              if action == "support" && player.state.territories.get(destination).exists(_.owned) then
-                throw RequestError(409, "Choose a country outside your control for support.")
               val order = Order(round.nextOrderId, origin, destination, command("army").str, action)
-              val updated =
-                if game.data.shipStats.contains(order.army) then
-                  if action == "engage" && !new RoundVisibility(round, account.id, game.data).seaContacts.contains(origin) then
-                    throw RequestError(409, "There is no visible opposing ship in this sea zone.")
-                  game.queueFleet(player.state, order)
-                else game.queue(player.state, order)
-              (updated, round.nextOrderId + 1)
+              (queueOrder(round, player, order), round.nextOrderId + 1)
           db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
             round.id, account.id, requestId, ujson.write(command))
           save(round.copy(nextOrderId = nextOrder, players = round.players.map(p => if p.accountId == account.id then p.copy(state = state) else p)))

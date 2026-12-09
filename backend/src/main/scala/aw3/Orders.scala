@@ -221,7 +221,16 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val (strike, shield, score) = groundAttack(attacker, Some(defender), order, baseDefense)
     val armyLabel = game.data.catalog(order.army).name
 
-    if strike > shield then
+    val exposed = Vector("tanks", "artillery", "soldiers").find(defending.armies(_) > 0)
+    if order.action == "raid" && strike > shield then
+      exposed.foreach(army => removeArmy(defender, order.to, army))
+      val loss = exposed.fold("The defending stack had no ground armies.") { army =>
+        s"One defending ${game.data.unitName(army)} army was lost."
+      }
+      val detail = s"$score $loss Your $armyLabel army returned to ${game.data.label(order.from)}."
+      report(attacker, s"Attack only on $target resolved", detail)
+      report(defender, s"Attack only on $target resolved", s"$score $loss You still control $target.")
+    else if strike > shield then
       val prior = states(attacker)
       val moved = game.move(prior, order, next.day, blocked = false)
       val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop,
@@ -235,11 +244,10 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       report(defender, s"$target lost", s"$score Your defending armies were removed.$industry")
     else
       removeArmy(attacker, order.from, order.army)
-      val loss = if strike == shield then
-        val defeated = if defending.tanks > 0 then "tanks" else if defending.artillery > 0 then "artillery" else "soldiers"
+      val loss = exposed.filter(_ => strike == shield).fold("") { defeated =>
         removeArmy(defender, order.to, defeated)
         s" One defending ${game.data.catalog(defeated).name} army was also lost."
-      else ""
+      }
       report(attacker, s"Attack on $target repelled", s"$score Your $armyLabel army was lost.$loss")
       report(defender, s"$target held", s"$score The attacking army was lost.$loss")
 
@@ -258,7 +266,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     else
       available(key) = armies - 1
       val opponent = owners.get(order.to).filter(_ != id)
-      if order.action == "attack" then
+      if order.action == "attack" || order.action == "raid" then
         opponent match
           case Some(defender) => combat(id, defender, order)
           case None => report(id, s"Attack on $target canceled", "The destination no longer had a rival controller. Your army stayed at its origin.")
@@ -271,7 +279,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   def resolve(): Round =
     orders.foreach { (id, order) =>
       order.action match
-        case "move" | "attack" => execute(id, order)
+        case "move" | "attack" | "raid" => execute(id, order)
         case "sail" | "engage" => naval.execute(id, order)
         case "strike" => strike(id, order)
         case "icbm" => icbm(id, order)

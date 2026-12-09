@@ -50,6 +50,7 @@ export type RoundView = {
   countryContacts: Partial<Record<CountryId, CountryContact>>;
   garrisons: Partial<Record<CountryId, number>>;
   seaContacts: Fleet;
+  commanderProposals: { id: string; description: string; cost: number }[];
   treasuryHistory: TreasuryEntry[];
   standings: RoundStanding[];
   audit: RoundAudit[];

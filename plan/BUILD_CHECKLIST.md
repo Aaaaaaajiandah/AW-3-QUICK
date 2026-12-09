@@ -55,6 +55,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **World board playtest.** The same round engine now runs World and Asia Pacific. Tests cover every roster entry, both geometry levels, one movement and income cycle per entry, and map changes with existing reservations. The browser playthrough covers Vatican City by alias and keyboard marker, Cook Islands on a narrow screen, and a live World move into Italy.
 
+**Map controls and asset icons.** The practice map, country picker, and shared board use the same camera. Drag to pan, use a wheel or pinch to zoom, or use the keyboard and zoom buttons. A World browser playtest verified wheel zoom, drag without a selection change, keyboard reset, and a purchased complex appearing beside the Soldiers icon. Shared-board tests verify that the asset overlay uses owned or scouted data.
+
 ## Stage 3 — Add admin and round controls
 
 - [x] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
@@ -97,13 +99,15 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Terrain and neutral-garrison playtest.** Rugged terrain protects defending armies, reduces Tank attack, and blocks Tank landings by sea. Neutral garrisons persist casualties and can be challenged with a ground advance supported by Artillery, aircraft or a Battleship. Two verified browser players confirmed the blocked sea route, Nepal's persistent garrison loss, Bhutan's capture with Artillery support, and the $1B payout for two owned countries. This completes the Stage 4 checklist.
 
+**Occupation and attack-only orders.** Soldiers and Tanks can either occupy a rival country or attack and return. A server test verified that an attack-only win reduces the defending ground stack and leaves the country and its complex with the current owner. A subsequent occupation transferred both and changed the day's payout.
+
 ## Stage 5 — Add rich items and late-game rules
 
 - [x] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility. Label entries whose gameplay is pending.
 - [x] Implement ICBM as an abstract board action against one scouted rival ground stack. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
 - [x] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival rules. Verify full capacity, eligibility and the recovery pool.
 - [x] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
-- [ ] Implement the ChatGPT auto-commander with proposals, optional auto-orders, player-set budget, clear stop control and one action log. Validate all orders through the normal rules.
+- [x] Implement the auto-commander shop item with proposals, optional auto-orders, a player-set daily budget and action limit, a stop control, and one action log. Validate orders through the normal rules.
 - [x] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
 - [ ] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
 - [ ] Add the $150B Orbital Interceptor. Verify purchases are restricted to the charged response window and that a successful intercept removes the cannon and cancels all pending shots from it.
@@ -117,6 +121,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 **Fallout Shelter tests.** A $20B shelter protects up to 20 stationed ground armies. A server test filled every slot, resolved a nuke after pause and restart, and redeployed survivors once from the private recovery pool. The V1 survival chance has a deterministic rules test, and the design leaves V1 availability open for a legacy scenario.
 
 **Railgun tests.** The $30B turret mounts in an owned country or on an available Battleship. Target previews and server checks cover the four-link and four-army limits, including the ship-to-coast link. Server tests verify that shelter survivors stay stationed, shots resolve once after pause and restart, a turret travels with its ship, and a sunk ship loses its pending shot.
+
+**Auto-commander tests.** The $100M shop unlock starts in proposal mode. The built-in rules suggest neutral advances and Industrial Complex purchases. Automatic execution requires opting in and runs at day boundaries. Server tests cover private proposals, request retries, spending and action limits, restart persistence, and stopping during a pause.
 
 ## Stage 6 — Produce assets and optional 3D aiming
 

@@ -41,6 +41,11 @@ export function mountLobbyPicker(root: HTMLElement, map: MapId) {
   const zoomIn = root.querySelector<HTMLButtonElement>('[data-lobby-zoom="in"]')!;
   const zoomOut = root.querySelector<HTMLButtonElement>('[data-lobby-zoom="out"]')!;
 
+  function updateZoomButtons() {
+    zoomIn.disabled = !atlas?.canZoomIn;
+    zoomOut.disabled = !atlas?.canZoomOut;
+  }
+
   function draw() {
     const options = findCountries(map, search.value);
     const placeholder = options.length ? 'Choose a country' : 'No matching countries';
@@ -59,8 +64,7 @@ export function mountLobbyPicker(root: HTMLElement, map: MapId) {
       `<li><strong>${countryById[id].name}</strong><span>${escapeHtml(displayName)}</span></li>`
     )).join('') : '<li class="empty-list">No countries reserved yet.</li>';
     atlas?.update(selected, null, null, new Set(claimed.keys()));
-    zoomIn.disabled = !atlas || atlas.isZoomed;
-    zoomOut.disabled = !atlas?.isZoomed;
+    updateZoomButtons();
   }
 
   function choose(id: string | undefined) {
@@ -83,8 +87,9 @@ export function mountLobbyPicker(root: HTMLElement, map: MapId) {
     const id = (event.target as SVGElement).dataset.mapId;
     if (id) { event.preventDefault(); choose(id); }
   });
-  zoomIn.addEventListener('click', () => { atlas?.setZoom(true, selected ?? yourCountry ?? 'JPN'); draw(); zoomOut.focus(); });
-  zoomOut.addEventListener('click', () => { atlas?.setZoom(false, selected ?? yourCountry ?? 'JPN'); draw(); zoomIn.focus(); });
+  svg.addEventListener('mapviewchange', updateZoomButtons);
+  zoomIn.addEventListener('click', () => atlas?.zoomBy(1, selected ?? yourCountry));
+  zoomOut.addEventListener('click', () => atlas?.zoomBy(-1, selected ?? yourCountry));
   void loadMap(svg, map).then(loaded => { atlas = loaded; draw(); }).catch(() => {
     svg.innerHTML = '<text x="480" y="300" text-anchor="middle" class="map-error">Map unavailable. Use the country selector.</text>';
   });

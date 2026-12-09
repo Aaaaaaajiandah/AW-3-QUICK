@@ -26,7 +26,8 @@ final case class Order(id: Long, from: String, to: String, army: String, action:
 final case class GameEvent(day: Int, title: String, detail: String)
 final case class MatchState(version: Int, map: String, day: Int, treasury: Long, territories: Map[String, Territory],
     orders: Vector[Order], nextOrderId: Long, events: Vector[GameEvent], fleet: Map[String, Map[String, Int]] = Map.empty,
-    nukes: Int = 0, icbms: Int = 0, europePass: Boolean = false, recovery: Map[String, Int] = Map.empty):
+    nukes: Int = 0, icbms: Int = 0, europePass: Boolean = false, recovery: Map[String, Int] = Map.empty,
+    commander: Option[CommanderState] = None):
   def ships(zone: String): Map[String, Int] = fleet.getOrElse(zone, Map.empty)
 
   def readyShips(zone: String, kind: String): Int =
@@ -62,7 +63,7 @@ object MatchState:
     MatchState(value("version").num.toInt, value.obj.get("map").fold(map)(_.str), value("day").num.toInt,
       value("treasury").num.toLong, territories, orders, value("nextOrderId").num.toLong, events, fleet,
       inventory.get("nuke").fold(0)(_.num.toInt), inventory.get("icbm").fold(0)(_.num.toInt),
-      inventory.get("europePass").exists(_.bool), recovery)
+      inventory.get("europePass").exists(_.bool), recovery, value.obj.get("commander").filter(_ != ujson.Null).map(CommanderState.decode))
 
   def encode(state: MatchState): Obj = Obj(
     "version" -> state.version, "map" -> state.map, "day" -> state.day, "treasury" -> jsonNumber(state.treasury),
@@ -89,6 +90,7 @@ object MatchState:
     "nextOrderId" -> jsonNumber(state.nextOrderId), "fleet" -> MatchState.encodeFleet(state.fleet),
     "inventory" -> Obj("nuke" -> state.nukes, "icbm" -> state.icbms, "europePass" -> state.europePass),
     "recovery" -> Obj.from(state.recovery.iterator.map((army, count) => army -> Num(count))),
+    "commander" -> state.commander.fold[Value](ujson.Null)(CommanderState.encode),
     "events" -> Arr.from(state.events.map(event => Obj("day" -> event.day, "title" -> event.title, "detail" -> event.detail)))
   )
 
@@ -226,12 +228,16 @@ final class Game(val data: GameData):
     val updated = item match
       case "nuke" => state.copy(nukes = state.nukes + 1)
       case "icbm" => state.copy(icbms = state.icbms + 1)
+      case "commander" =>
+        if state.commander.nonEmpty then throw RequestError(409, "The auto-commander is already unlocked for this round.")
+        state.copy(commander = Some(CommanderState()))
       case "europePass" =>
         if !data.hasCountry(state.map, "TUR") then throw RequestError(409, "Türkiye is outside this round's map.")
         if state.europePass then throw RequestError(409, "You already have a Europe Pass for this round.")
         state.copy(europePass = true)
       case _ => throw RequestError(400, "Choose an available inventory item.")
-    completePurchase(updated, data.catalog(item), "Added to your inventory.")
+    val detail = if item == "commander" then "Unlocked in proposal mode for this round." else "Added to your inventory."
+    completePurchase(updated, data.catalog(item), detail)
 
   private def completePurchase(state: MatchState, product: ShopItem, detail: String): MatchState =
     if product.price > state.treasury then throw RequestError(409, "Insufficient funds.")
@@ -310,18 +316,19 @@ final class Game(val data: GameData):
         if !data.withinRange(state.map, order.from, order.to, range) then
           throw RequestError(409, s"Choose a rival country within ${data.catalog(order.army).name} range.")
       case "defend" if order.army == "ac130" => throw RequestError(409, "AC-130 can only support a friendly attack.")
-      case "move" | "attack" =>
+      case "move" | "attack" | "raid" =>
         if air.nonEmpty then throw RequestError(409, "Aircraft act from their airfield.")
         if !data.maps(state.map).get(order.from).exists(_.contains(order.to)) then throw RequestError(409, "Choose a linked destination.")
         if !canEnter(state, order.to) then throw RequestError(409, "Buy a Europe Pass to enter Türkiye.")
         if !data.groundApproach(state.map, order) then throw RequestError(409, "Tanks cannot enter rugged terrain by sea.")
         if order.army == "artillery" then
-          if order.action == "attack" then throw RequestError(409, "Artillery supports an attack. Choose Soldiers or Tanks to attack directly.")
+          if order.action != "move" then throw RequestError(409, "Artillery supports an attack. Choose Soldiers or Tanks to attack directly.")
           if !state.territories(order.to).owned then throw RequestError(409, "Artillery can only move between countries you control.")
       case _ => ()
     val (title, detail) = order.action match
       case "defend" => ("Defense order queued", s"${data.catalog(order.army).name} will defend ${data.label(order.from)}.")
-      case "attack" => ("Attack order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "attack" => ("Occupation order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "raid" => ("Attack-only order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "support" => (s"${data.catalog(order.army).name} support queued", s"${data.label(order.from)} will support an attack on ${data.label(order.to)}.")
       case _ => ("Movement order queued", s"${data.label(order.from)} to ${data.label(order.to)}.")
     addOrder(state, order, title, detail)
@@ -329,7 +336,7 @@ final class Game(val data: GameData):
   def cancel(state: MatchState, id: Long): MatchState =
     val order = state.orders.find(_.id == id).getOrElse(throw RequestError(409, "This order is no longer queued."))
     val (title, detail) = order.action match
-      case "attack" => ("Attack order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "attack" | "raid" => ("Attack order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "defend" => ("Defense order canceled", data.label(order.from))
       case "support" => (s"${data.unitName(order.army)} support canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "sail" => ("Sailing order canceled", s"${data.zone(order.from)} to ${data.zone(order.to)}.")
@@ -369,7 +376,7 @@ final class Game(val data: GameData):
 
 object Game:
   val RailgunBattleship = "railgunBattleship"
-  val inventoryItems = Set("nuke", "icbm", "europePass")
+  val inventoryItems = Set("nuke", "icbm", "europePass", "commander")
 
   def money(amount: Long): String =
     def scaled(divisor: Long, suffix: String) = "$" + (BigDecimal(amount) / BigDecimal(divisor)).bigDecimal.stripTrailingZeros.toPlainString + suffix

@@ -21,7 +21,7 @@ export const groundStats = {
 } satisfies Record<ArmyKind, { attack: number; defense: number }>;
 export const defendBonus = 1;
 export const artillerySupport = { range: 2, strength: 1 };
-export type ArmyOrderAction = 'move' | 'attack' | 'defend' | 'support';
+export type ArmyOrderAction = 'move' | 'attack' | 'raid' | 'defend' | 'support';
 export type RoundOrderAction = ArmyOrderAction | 'sail' | 'engage' | 'strike' | 'icbm' | 'railgun';
 type GroundTerritory = { owned: boolean; soldiers: number; tanks: number; artillery?: number; industry: boolean };
 export type Territory = GroundTerritory & {
@@ -35,6 +35,12 @@ export type Order<Kind = ArmyKind> = {
   id: number; from: CountryId; to: CountryId; army: Kind; action?: RoundOrderAction; targetArmy?: ArmyKind; count?: number;
 };
 export type GameEvent = { day: number; title: string; detail: string };
+export type CommanderState = {
+  automatic: boolean;
+  budget: number;
+  actions: number;
+  log: { day: number; automatic: boolean; description: string }[];
+};
 export type Match<Kind = ArmyKind> = {
   version: 1;
   map?: MapId;
@@ -44,6 +50,7 @@ export type Match<Kind = ArmyKind> = {
   fleet?: Fleet;
   inventory?: { nuke: number; icbm?: number; europePass?: boolean };
   recovery?: Partial<Record<ArmyKind, number>>;
+  commander?: CommanderState | null;
   orders: Order<Kind>[];
   nextOrderId: number;
   events: GameEvent[];

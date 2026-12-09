@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
+import { assetPins, visibleAssets } from '../src/client/map-assets.ts';
 import { findCountries, hasCountry, mapCountries, neighbors, type CountryId } from '../src/game/board.ts';
 import { railgunTargets } from '../src/game/railgun.ts';
 import { advanceDay, dailyIncome, queueMove, startMatch } from '../src/game/rules.ts';
@@ -72,4 +73,23 @@ test('railgun previews count the coastal link, cap each stack, and filter unscou
     assert.equal(naval.find(shot => shot.country === 'SGP')?.distance, 1);
     assert.deepEqual(railgunTargets(map, 'NPL', 'battleship', contacts, []), []);
   }
+});
+
+test('country pins display owned and scouted assets while leaving hidden armies and fleets off the map', () => {
+  const match = startMatch('SGP', 'world');
+  match.territories.SGP.industry = true;
+  match.territories.MYS.soldiers = 40;
+  match.fleet = { SGP: { battleship: 2 } };
+  assert.deepEqual(visibleAssets('MYS', match), []);
+  assert.deepEqual(visibleAssets('SGP', match).map(({ glyph, count }) => [glyph, count]), [
+    ['soldiers', 1], ['industry', 1], ['battleship', 2],
+  ]);
+  const contact = { units: { soldiers: 2, tanks: 0, artillery: 0, fighter: 1, ac130: 0 },
+    industry: false, airDefense: false, hyperloop: false, shelter: true, railgun: false };
+  const assets = visibleAssets('MYS', match, { land: { MYS: contact }, sea: { MYS: { destroyers: 1 } } });
+  assert.deepEqual(assets.map(({ glyph, count }) => [glyph, count]), [
+    ['soldiers', 2], ['fighter', 1], ['shelter', 1], ['destroyers', 1],
+  ]);
+  assert.match(assetPins(assets, 'test', false), /\+2/);
+  assert.match(assetPins(assets, 'test', true), /#test-shelter/);
 });

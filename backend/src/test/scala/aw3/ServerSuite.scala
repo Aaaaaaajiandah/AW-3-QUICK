@@ -1152,3 +1152,98 @@ final class ServerSuite extends FunSuite:
     assertEquals(resolved.players(1).state.territories("MYS").soldiers, 1)
     assert(gunnerAfter.events.exists(_.title == "Railgun shot at Malaysia canceled"))
   }
+
+  test("attack only can inflict losses while occupation transfers the country, assets and income") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.manage(owner, 1, "start", 30, "")
+      rounds.play(rival, 1, "complex", Obj("type" -> "purchase", "item" -> "industry", "country" -> "MYS"))
+      def order(action: String, to: String = "MYS") = Obj("type" -> action, "from" -> "SGP", "to" -> to, "army" -> "soldiers")
+      status(409)(rounds.play(owner, 1, "raid-neutral", order("raid", "IDN")))
+      rounds.play(owner, 1, "raid-malaysia", order("raid"))
+      time += 60_000
+      assert(rounds.tick())
+      val afterRaid = rounds.lobby(rival)("round")
+      assertEquals(afterRaid("owners")("MYS").str, "Rival")
+      assertEquals(afterRaid("match")("territories")("MYS")("soldiers").num.toInt, 0)
+      assert(afterRaid("match")("territories")("MYS")("industry").bool)
+      assertEquals(afterRaid("treasuryHistory")(0)("amount").num.toLong, 1_000_000_000L)
+      assertEquals(rounds.lobby(owner)("round")("match")("territories")("SGP")("soldiers").num.toInt, 1)
+      rounds.play(owner, 1, "occupy-malaysia", order("attack"))
+      time += 60_000
+      assert(rounds.tick())
+      val occupied = rounds.lobby(owner)("round")
+      assertEquals(occupied("owners")("MYS").str, "Owner")
+      assertEquals(occupied("match")("territories")("MYS")("soldiers").num.toInt, 1)
+      assert(occupied("match")("territories")("MYS")("industry").bool)
+      assertEquals(occupied("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
+    }
+  }
+
+  test("commander proposals are private and automatic actions respect opt-in, budgets, limits and stop") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data)
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("JPN"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def snapshot = rounds.lobby(owner)("round")
+      def settings(budget: Long, actions: Int) = Obj("type" -> "commander-settings", "budget" -> jsonNumber(budget), "actions" -> actions)
+      status(409)(rounds.play(owner, 1, "without-unlock", settings(0, 1)))
+      val unlock = Obj("type" -> "purchase", "item" -> "commander")
+      rounds.play(owner, 1, "unlock", unlock)
+      rounds.play(owner, 1, "unlock", unlock)
+      assert(!snapshot("match")("commander")("automatic").bool)
+      assertEquals(snapshot("treasuryHistory")(0)("amount").num.toLong, -100_000_000L)
+      assert(rounds.lobby(rival)("round")("commanderProposals").arr.isEmpty)
+      val proposal = snapshot("commanderProposals")(0)("id").str
+      val accept = Obj("type" -> "commander-accept", "proposal" -> proposal)
+      rounds.play(owner, 1, "choose-proposal", accept)
+      rounds.play(owner, 1, "choose-proposal", accept)
+      status(409)(rounds.play(owner, 1, "stale-proposal", accept))
+      assertEquals(snapshot("match")("commander")("log").arr.size, 1)
+      assert(!snapshot("match")("commander")("log")(0)("automatic").bool)
+      time += 60_000
+      assert(rounds.tick())
+      assertEquals(snapshot("owners").obj.iterator.count(_._2.str == "Owner"), 2)
+
+      val territories = snapshot("match")("territories").obj.iterator.collect { case (id, value) if value("owned").bool => id }.toVector
+      territories.foreach { id =>
+        db.update("UPDATE rounds SET state = json_set(state, ?, 0) WHERE id = 1", s"$$.players[0].match.territories.$id.soldiers")
+      }
+      rounds.play(owner, 1, "tight-budget", settings(1_000_000_000L, 3))
+      time += 60_000
+      assert(rounds.tick())
+      assertEquals(snapshot("match")("commander")("log").arr.size, 1)
+      rounds.play(owner, 1, "one-action", settings(4_000_000_000L, 1))
+      val reopened = new Rounds(db, game, now, 60_000)
+      time += 60_000
+      assert(reopened.tick())
+      assert(!reopened.tick())
+      assertEquals(snapshot("match")("commander")("log").arr.size, 2)
+      assert(snapshot("match")("commander")("log")(0)("automatic").bool)
+      assertEquals(snapshot("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
+      assertEquals(snapshot("treasuryHistory")(1)("amount").num.toLong, -2_000_000_000L)
+      reopened.manage(owner, 1, "pause", 30, "")
+      reopened.play(owner, 1, "stop", Obj("type" -> "commander-stop"))
+      time += 120_000
+      assert(!reopened.tick())
+      reopened.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(reopened.tick())
+      assert(!snapshot("match")("commander")("automatic").bool)
+      assertEquals(snapshot("match")("commander")("log").arr.size, 2)
+    }
+  }

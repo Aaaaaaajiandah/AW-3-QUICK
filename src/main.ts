@@ -175,8 +175,7 @@ function renderMap() {
   updateCountryList();
   const targets = draft ? new Set(moveDestinations(draft.origin, draft.army).map(link => link.id)) : undefined;
   atlas?.update(selected, match, draft?.origin ?? null, undefined, targets);
-  zoomIn.disabled = !atlas || atlas.isZoomed;
-  zoomOut.disabled = !atlas?.isZoomed;
+  updateMapZoomButtons();
 
   const mapNote = documentElement('map-note');
   mapNote.hidden = !draft;
@@ -185,6 +184,11 @@ function renderMap() {
   documentElement('income-value').textContent = money(match ? dailyIncome(match) : DAILY_INCOME);
   documentElement('orders-value').textContent = String(match?.orders.length ?? 0);
   documentElement('summary-message').textContent = message || (match ? match.events[0]?.title : 'Your opening balance and income.');
+}
+
+function updateMapZoomButtons() {
+  zoomIn.disabled = !atlas?.canZoomIn;
+  zoomOut.disabled = !atlas?.canZoomOut;
 }
 
 function renderShop() {
@@ -276,7 +280,7 @@ function act(action: string) {
       screen = 'map';
       search.value = '';
       countryPage = 0;
-      atlas?.setZoom(false, selected);
+      atlas?.resetView();
       save(null, 'Playtest reset.');
       break;
   }
@@ -306,16 +310,9 @@ function setupControls() {
   } as const;
   for (const [id, name] of Object.entries(icons)) documentElement(id).innerHTML = icon(name);
   documentElement('reset').dataset.act = 'reset';
-  zoomIn.addEventListener('click', () => {
-    atlas?.setZoom(true, selected);
-    renderMap();
-    zoomOut.focus();
-  });
-  zoomOut.addEventListener('click', () => {
-    atlas?.setZoom(false, selected);
-    renderMap();
-    zoomIn.focus();
-  });
+  mapElement.addEventListener('mapviewchange', updateMapZoomButtons);
+  zoomIn.addEventListener('click', () => atlas?.zoomBy(1, selected));
+  zoomOut.addEventListener('click', () => atlas?.zoomBy(-1, selected));
   search.addEventListener('input', () => {
     countryPage = 0;
     updateCountryList();

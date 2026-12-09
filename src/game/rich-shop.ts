@@ -6,7 +6,7 @@ export const richCatalog = {
   shelter: { name: 'Fallout Shelter', price: 20_000_000_000, description: `Automatically shelters up to ${shelterRules.capacity} stationed ground armies, starting with Tanks, then Artillery, then Soldiers. A sheltered army has a ${shelterRules.nuke}% chance to survive a nuke.` },
   europePass: { name: 'Europe Pass', price: 1_000_000_000, description: 'Permits your ground armies to enter Türkiye by an ordinary move or attack for this round.' },
   railgun: { name: 'Railgun Turret', price: 30_000_000_000, description: `Mounts in an owned country or on a Battleship. Targets up to ${railgunRules.maxArmies} armies in one scouted rival stack within ${railgunRules.range} map links.` },
-  commander: { name: 'ChatGPT', price: 100_000_000, description: 'Enables order suggestions and optional automatic orders within player-set limits.' },
+  commander: { name: 'ChatGPT', price: 100_000_000, description: 'Unlocks the auto-commander for this round. Review proposals or let it act at day boundaries within your limits.' },
   hyperloop: { name: 'Hyperloop Station (legacy)', price: 30_000_000_000, description: 'Place in an owned country. Each active station adds a 1.1× multiplier to total daily income.' },
   orbital: { name: 'Orbital Strike Cannon III', price: 300_000_000_000, description: 'Place in an owned country and charge before choosing one or more targets.' },
   interceptor: { name: 'Orbital Interceptor', price: 150_000_000_000, description: 'Available to a targeted defender while the response window is open.' },

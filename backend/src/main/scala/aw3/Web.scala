@@ -118,7 +118,15 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     case "redeploy" if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> "redeploy", "country" -> country(field(body,"country")), "army" -> text(body,"army"),
         "count" -> jsonNumber(positive(field(body,"count"), "army count", Int.MaxValue)))
-    case action @ ("move" | "attack" | "support") if data.groundStats.contains(text(body,"army")) =>
+    case "commander-settings" =>
+      val budget = field(body,"budget")
+      val dollars = if budget.numOpt.contains(0) || budget.strOpt.contains("0") then 0L else positive(budget, "daily budget")
+      Obj("type" -> "commander-settings", "budget" -> jsonNumber(dollars),
+        "actions" -> jsonNumber(positive(field(body,"actions"), "daily action limit", Commander.maxActions)))
+    case "commander-stop" => Obj("type" -> "commander-stop")
+    case "commander-accept" if text(body,"proposal").matches("[A-Za-z0-9-]{1,90}") =>
+      Obj("type" -> "commander-accept", "proposal" -> text(body,"proposal"))
+    case action @ ("move" | "attack" | "raid" | "support") if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> action, "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))
     case "support" if data.airSupport.contains(text(body,"army")) || data.shipStats.contains(text(body,"army")) =>
       Obj("type" -> "support", "from" -> country(field(body,"from")), "to" -> country(field(body,"to")), "army" -> text(body,"army"))

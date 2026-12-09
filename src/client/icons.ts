@@ -13,8 +13,19 @@ const paths = {
   tanks: '<path d="M5 12h14l2 3v3H3v-3l2-3zm3 0V8h7v4m0-3h6M7 15h.1m4.9 0h.1m4.9 0h.1"/>',
   artillery: '<circle cx="8" cy="16" r="4"/><path d="m8 12 11-7 2 3-10 7m1 2 7 3H9"/>',
   industry: '<path d="M4 20V9l6 4V9l6 4V5h4v15zM8 17h1m4 0h1m3 0h1"/>',
+  fighter: '<path d="M12 3v17m-1-9-7 4v-3l8-5 8 5v3l-7-4m-4 7 3-2 3 2"/>',
+  ac130: '<path d="M12 3v17M4 12l8-4 8 4M5 14h14M8 11v6m8-6v6m-7 2 3-2 3 2"/>',
+  aaa: '<path d="M3 19h18m-14 0v-3h10v3M9 16l9-11m-5 9 8-9"/>',
+  shelter: '<path d="M3 19h18M5 19v-8l7-6 7 6v8m-10 0v-6h6v6"/>',
+  hyperloop: '<path d="M3 8h18v8H3zM7 12h10M5 19h14"/>',
+  railgun: '<path d="M3 19h18m-15 0 3-7h5l-1 7m-3-7 9-7m-6 7 8-6"/>',
+  destroyers: '<path d="M3 14h18l-3 5H7zm5 0V9h8v5m-5-5V6"/>',
+  submarines: '<path d="M4 14h16l2 2-2 3H4l-2-3zm5 0v-4h6v4m-3-4V7h4"/>',
+  battleship: '<path d="M2 14h20l-4 5H6zm6 0V9h8v5m-4-5V6m4 5 5-2M8 11l-5-2"/>',
   globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
 } as const;
+
+export const iconPaths = paths;
 
 export function icon(name: keyof typeof paths) {
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name]}</svg>`;

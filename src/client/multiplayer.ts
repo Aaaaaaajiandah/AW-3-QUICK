@@ -368,12 +368,16 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     }, true));
     const feedback: Record<string, string> = {
       purchase: 'Purchase complete.', cancel: 'Order canceled.', move: 'Movement queued for the next day.',
-      attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.', support: 'Support queued for the next day.',
+      attack: 'Occupation queued for the next day.', raid: 'Attack-only order queued for the next day.',
+      defend: 'Defense queued for the next day.', support: 'Support queued for the next day.',
       sail: 'Sailing queued for the next day.', engage: 'Engagement queued for the next day.',
       strike: 'Strike queued for the next day.',
       icbm: 'ICBM queued for the next day.',
       railgun: 'Railgun shot queued for the next day.',
       redeploy: 'Recovery armies redeployed.',
+      'commander-settings': 'Automatic orders enabled with your daily limits.',
+      'commander-stop': 'Automatic orders stopped.',
+      'commander-accept': 'Commander proposal accepted.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
   }
@@ -406,10 +410,11 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     else if (route === 'round-map') void run(button, () => manage('map', fields));
     else if (route === 'round-command') {
       if (busy) return;
-      if (fields.type === 'attack' || fields.type === 'engage') {
+      if (fields.type === 'attack' || fields.type === 'raid' || fields.type === 'engage') {
         const naval = fields.type === 'engage';
         const target = countryById[(naval ? fields.from : fields.to) as CountryId];
-        if (!target || !window.confirm(naval ? `Queue a fleet engagement in ${target.name} waters?` : `Queue an attack on ${target.name}?`)) return;
+        if (!target || !window.confirm(naval ? `Queue a fleet engagement in ${target.name} waters?`
+          : fields.type === 'raid' ? `Queue an attack-only order against ${target.name}?` : `Queue an attempt to occupy ${target.name}?`)) return;
       }
       if (fields.type === 'strike') {
         const target = countryById[fields.to as CountryId];

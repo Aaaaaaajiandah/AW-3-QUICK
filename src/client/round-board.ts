@@ -6,6 +6,7 @@ import { artillerySupport, availableArmies, defendBonus, groundStats, money,
   type ArmyKind, type ArmyOrderAction, type RoundOrderAction } from '../game/rules.ts';
 import { availableShips, isShip } from '../game/sea.ts';
 import { terrainAt, terrainRules } from '../game/terrain.ts';
+import { mountCommanderPanel } from './commander-panel.ts';
 import { escapeHtml } from './dom.ts';
 import { mountFleetPanel } from './fleet-panel.ts';
 import { icon } from './icons.ts';
@@ -16,7 +17,10 @@ const items = Object.keys(normalCatalog) as RoundItemId[];
 const groundArmies = Object.keys(groundStats) as ArmyKind[];
 const aircraft = Object.keys(airSupport) as (keyof typeof airSupport)[];
 const armies: RoundArmy[] = [...groundArmies, ...aircraft];
-const actionNames: Record<ArmyOrderAction, string> = { move: 'Move', attack: 'Attack', defend: 'Defend', support: 'Support' };
+const actionNames: Record<ArmyOrderAction, string> = {
+  move: 'Move / claim neutral', attack: 'Occupy rival country', raid: 'Attack only', defend: 'Defend', support: 'Support',
+};
+const contestsRival = (action: string | undefined) => action === 'attack' || action === 'raid';
 const orderNames: Record<RoundOrderAction, string> = { ...actionNames, sail: 'Sail', engage: 'Engage', strike: 'Strike', icbm: 'ICBM strike', railgun: 'Railgun shot' };
 const name = (id: CountryId) => countryById[id].name;
 
@@ -60,6 +64,10 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       <summary>Rich shop</summary>
       <div class="round-inventory-content"></div>
     </details>
+    <details class="round-inventory" data-commander hidden>
+      <summary>Auto-commander</summary>
+      <div class="round-inventory-content"></div>
+    </details>
     <details class="round-inventory" data-recovery hidden>
       <summary>Recovery pool</summary>
       <div class="round-inventory-content"></div>
@@ -87,6 +95,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   const inventoryContent = inventory.querySelector<HTMLElement>('.round-inventory-content')!;
   const richShop = root.querySelector<HTMLDetailsElement>('[data-rich-shop]')!;
   const richContent = richShop.querySelector<HTMLElement>('.round-inventory-content')!;
+  const commander = mountCommanderPanel(root.querySelector<HTMLDetailsElement>('[data-commander]')!);
   const recovery = root.querySelector<HTMLDetailsElement>('[data-recovery]')!;
   const recoveryContent = recovery.querySelector<HTMLElement>('.round-inventory-content')!;
   const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
@@ -100,9 +109,14 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const railgunTargets = railgun.destinations();
     const targets = railgunTargets ?? (action ? new Set(legalTargets(selection, action, army).map(link => link.id)) : undefined);
     svg.classList.toggle('railgun-aim', Boolean(railgunTargets));
-    atlas.update(selection, round.match, action || railgunTargets ? selection : null, rivals, targets, ruined, sight);
-    zoomIn.disabled = atlas.isZoomed;
-    zoomOut.disabled = !atlas.isZoomed;
+    atlas.update(selection, round.match, action || railgunTargets ? selection : null, rivals, targets, ruined, sight,
+      { land: round.countryContacts, sea: round.seaContacts });
+    updateZoomButtons();
+  }
+
+  function updateZoomButtons() {
+    zoomIn.disabled = !atlas?.canZoomIn;
+    zoomOut.disabled = !atlas?.canZoomOut;
   }
 
   function fieldValue(field: string) {
@@ -121,7 +135,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       if (ruined.has(id)) return false;
       if (id === 'TUR' && !round?.match?.territories[id]?.owned && !round?.match?.inventory?.europePass) return false;
       if (army === 'tanks' && kind === 'sea' && !terrainRules[terrainAt(id)].tankSeaEntry) return false;
-      if (action === 'attack') return rivals.has(id);
+      if (contestsRival(action)) return rivals.has(id);
       if (army === 'artillery') return round?.match?.territories[id]?.owned;
       return !rivals.has(id);
     }).map(({ id, kind }) => ({ id, description: kind }));
@@ -138,7 +152,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         const ready = match.territories[origin].aircraft?.[army]?.filter(day => day <= match.day).length ?? 0;
         return ready > match.orders.filter(order => order.from === origin && order.army === army).length;
       }
-      if (action === 'support' && army !== 'artillery' || action === 'attack' && army === 'artillery') return false;
+      if (action === 'support' && army !== 'artillery' || contestsRival(action) && army === 'artillery') return false;
       return availableArmies(match, origin, army) > 0;
     });
     const label = (army: RoundArmy) => {
@@ -163,12 +177,12 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const stale = previous !== undefined && !choices.some(link => link.id === previous);
       destination.innerHTML = choices.length ? (stale ? '<option value="" selected disabled>Choose a new destination</option>' : '') + choices.map(link =>
         `<option value="${link.id}" ${link.id === previous ? 'selected' : ''}>${name(link.id)} (${link.description})</option>`).join('')
-        : `<option value="">${action === 'support' ? 'No eligible country in range' : action === 'attack' ? 'No linked rival' : 'No open route'}</option>`;
+        : `<option value="">${action === 'support' ? 'No eligible country in range' : contestsRival(action) ? 'No linked rival' : 'No open route'}</option>`;
     }
     destination.disabled = defending;
     destination.closest('label')!.hidden = defending;
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    button.textContent = action === 'attack' ? 'Review attack' : `Queue ${action}`;
+    button.textContent = action === 'attack' ? 'Review occupation' : action === 'raid' ? 'Review attack only' : `Queue ${action}`;
     button.disabled = !army || (!defending && !destination.value);
     const preview = form.querySelector<HTMLElement>('[data-order-preview]')!;
     const target = destination.value as CountryId | '';
@@ -181,9 +195,12 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     } else if (action === 'support') {
       preview.textContent = `Adds ${artillerySupport.strength} to one attack or neutral advance within ${artillerySupport.range} links. Artillery stays here.`;
     } else if (defending) preview.textContent = `Adds ${defendBonus} defense to this army for the next resolution.`;
-    else if (action === 'attack') preview.textContent = target
-      ? `Attack strength ${groundStats[army].attack - (army === 'tanks' ? terrain.tankPenalty : 0)} before support.${terrain.defenseBonus ? ` Defenders get +${terrain.defenseBonus} from ${terrain.name.toLowerCase()} terrain.` : ''}`
-      : 'Attack requires a linked country held by another player.';
+    else if (contestsRival(action)) {
+      const outcome = action === 'raid' ? 'A win removes one defending ground army and your army returns.' : 'A win moves your army in and transfers control.';
+      preview.textContent = target
+        ? `${outcome} Attack strength ${groundStats[army].attack - (army === 'tanks' ? terrain.tankPenalty : 0)} before support.${terrain.defenseBonus ? ` Defenders get +${terrain.defenseBonus} from ${terrain.name.toLowerCase()} terrain.` : ''}`
+        : 'Choose a linked country held by another player.';
+    }
     else if (target && !round?.match?.territories[target]?.owned) {
       const garrison = round?.garrisons[target] ?? 0;
       const defense = garrison * groundStats.soldiers.defense + (garrison ? terrain.defenseBonus : 0);
@@ -341,6 +358,8 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     } else if (item === 'europePass') {
       if (!hasCountry(map, 'TUR')) problem = 'Türkiye is outside this round’s map.';
       else if (match.inventory?.europePass) problem = 'You already have a pass for this round.';
+    } else if (item === 'commander') {
+      if (match.commander) problem = 'The auto-commander is already unlocked for this round.';
     } else if (item !== 'icbm') problem = 'Coming in a later update.';
     if (!problem && round.phase !== 'running') problem = 'Purchases require a running round.';
     if (!problem && match.treasury < product.price) problem = 'Insufficient funds.';
@@ -434,6 +453,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     activity.hidden = !match;
     drawInventory(round);
     drawRichShop(round);
+    commander.update(round);
     drawRecovery(round);
     if (!match || !income) return;
     const stats = [['treasury', 'Treasury', money(match.treasury)], ['income', 'Daily income', money(income.payout)], ['orders', 'Orders queued', String(match.orders.length)]] as const;
@@ -463,7 +483,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     const form = panel.querySelector<HTMLFormElement>('[data-order-form]');
     const action = fieldValue('type');
     const army = fieldValue('army') as RoundArmy | undefined;
-    if (selection && form && (action === 'attack' || action === 'support') && legalTargets(selection, action, army).some(link => link.id === id)) {
+    if (selection && form && (action === 'attack' || action === 'raid' || action === 'support') && legalTargets(selection, action, army).some(link => link.id === id)) {
       const destination = form.querySelector<HTMLSelectElement>('[name="to"]')!;
       destination.value = id;
       updateOrderForm(form, false);
@@ -525,8 +545,9 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (changedOrder) mapSelection();
   });
   search?.addEventListener('input', updateOptions);
-  zoomIn.addEventListener('click', () => { if (selection) atlas?.setZoom(true, selection); mapSelection(); zoomOut.focus(); });
-  zoomOut.addEventListener('click', () => { if (selection) atlas?.setZoom(false, selection); mapSelection(); zoomIn.focus(); });
+  svg.addEventListener('mapviewchange', updateZoomButtons);
+  zoomIn.addEventListener('click', () => atlas?.zoomBy(1, selection));
+  zoomOut.addEventListener('click', () => atlas?.zoomBy(-1, selection));
   svg.addEventListener('click', event => {
     const id = (event.target as Element).closest<SVGElement>('[data-map-id]')?.dataset.mapId;
     if (id) chooseFromMap(id as CountryId);
