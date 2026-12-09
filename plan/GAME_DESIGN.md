@@ -126,7 +126,7 @@ Use the same original visual style across the intro and all three special-event 
 
 | Sequence | Trigger and storyboard | Initial duration |
 | --- | --- | ---: |
-| First-account intro | Successful first verification. Light streaks spread along a dark planet's horizon as thin, shaded AW III lettering rises from behind it. Enter or skip to the lobby. | 10 sec |
+| First-account intro | Successful first verification. A 3D sun rises behind a rotating Earth, lighting its atmosphere before metallic AW III lettering clears the horizon. Devices without WebGL play the SVG version. Enter or skip to the lobby. | 10 sec |
 | Orbital strike | A strike has resolved. Start from a wide view of the stylized station, cut toward the board target, then dissolve to the crater state on the map. | 8–12 sec |
 | Orbital intercepted | An interception has resolved. Reuse the camera setup, cut to an interception flash before arrival, then show the protected territory and clear the alerts. | 6–10 sec |
 | Country revived | A revival has resolved. Sweep across the darkened territory as borders relight, place the restored banner and starter army, then open its country panel. | 6–10 sec |

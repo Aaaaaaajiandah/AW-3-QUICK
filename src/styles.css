@@ -296,17 +296,19 @@ svg { display: block; }
 .aw3-intro { --intro-length: 10s; background: #080d15; }
 .aw3-intro-screen { position: relative; min-height: 255px; aspect-ratio: 2.15; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 62%, #0e1723, #070b13 78%); }
 .aw3-intro-screen::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 49%, transparent 37%, #060b14a6 88%, #070b13); }
-.aw3-intro-art { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.aw3-intro-art, .aw3-intro-render { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .aw3-intro-land { fill: #314d58; stroke: #567381; stroke-width: .75; fill-rule: evenodd; }
 .aw3-intro-grid { fill: none; stroke: #627b8d; stroke-opacity: .24; stroke-width: .85; }
 .aw3-intro-rim { fill: none; stroke-width: 1.8; filter: drop-shadow(0 0 5px #d79b586e); }
 .aw3-intro-light { opacity: .66; transform-box: fill-box; transform-origin: center; }
+.aw3-intro-sun { opacity: .82; transform: translate(-42px, -6px); }
 .aw3-intro-glint { opacity: 0; }
 .aw3-intro-playing .aw3-intro-world { animation: aw3-title-camera var(--intro-length) ease-out both; }
 .aw3-intro-playing .aw3-intro-light { animation: aw3-title-light var(--intro-length) linear both; }
+.aw3-intro-playing .aw3-intro-sun { animation: aw3-title-sun var(--intro-length) ease-out both; }
 .aw3-intro-playing .aw3-intro-title { animation: aw3-title-reveal var(--intro-length) ease-out both; }
 .aw3-intro-playing .aw3-intro-glint { animation: aw3-title-glint var(--intro-length) ease-in-out both; }
-.aw3-intro-paused :is(.aw3-intro-world, .aw3-intro-light, .aw3-intro-title, .aw3-intro-glint) { animation-play-state: paused; }
+.aw3-intro-paused :is(.aw3-intro-world, .aw3-intro-light, .aw3-intro-sun, .aw3-intro-title, .aw3-intro-glint) { animation-play-state: paused; }
 @keyframes aw3-title-camera {
   0% { filter: brightness(.16); transform: translateY(-34px); }
   45% { filter: brightness(.83); }
@@ -317,6 +319,12 @@ svg { display: block; }
   31% { opacity: .75; transform: scale(.72, .82); }
   52% { opacity: 1; transform: scale(1.18, 1.05); }
   100% { opacity: .66; transform: scale(1); }
+}
+@keyframes aw3-title-sun {
+  0%, 13% { opacity: 0; transform: translateY(118px); }
+  32% { opacity: .85; transform: translateY(44px); }
+  52% { opacity: 1; transform: translateY(-24px); }
+  100% { opacity: .82; transform: translate(-42px, -6px); }
 }
 @keyframes aw3-title-reveal {
   0%, 26% { opacity: 0; transform: translateY(188px); }
@@ -430,5 +438,5 @@ svg { display: block; }
   *, *::before, *::after { scroll-behavior: auto; }
   button:not(:disabled):active { transform: none; }
   .cinema-playing :is(.cinema-globe, .cinema-symbol svg, .cinema-location circle:last-of-type) { animation: none; }
-  .aw3-intro-playing :is(.aw3-intro-world, .aw3-intro-light, .aw3-intro-title, .aw3-intro-glint) { animation: none; }
+  .aw3-intro-playing :is(.aw3-intro-world, .aw3-intro-light, .aw3-intro-sun, .aw3-intro-title, .aw3-intro-glint) { animation: none; }
 }

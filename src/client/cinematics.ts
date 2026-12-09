@@ -3,6 +3,7 @@ import type { SceneCue } from '../game/lobby.ts';
 import { escapeHtml } from './dom.ts';
 import { globeVector } from './globe-projection.ts';
 import { icon, iconPaths } from './icons.ts';
+import { mountIntroRenderer } from './intro-renderer.ts';
 import { fetchGeometry } from './map.ts';
 import { globeView, WorldGlobe } from './world-globe.ts';
 
@@ -17,6 +18,8 @@ export const sceneNames = {
 
 const sampleCountries = { strike: 'AUS', intercept: 'JPN', revive: 'CAN' } satisfies Record<SceneCue['kind'], CountryId>;
 let introCount = 0;
+const introDuration = 10_000;
+const titleOutline = 'M-244 45-199-47h7l45 92h-8l-13-27h-55l-13 27Zm24-34h49l-24.5-51Zm87-58 25 79 26-79h7l26 79 25-79h8l-30 92h-7l-25.5-78-25.5 78h-7l-30-92ZM51-47h7v92h-7Zm59 0h7v92h-7Zm59 0h7v92h-7Z';
 
 function storyboard(scene: SceneCue): Beat[] {
   const country = countryById[scene.country].name;
@@ -61,6 +64,7 @@ function mountIntroArtwork(root: HTMLElement) {
   root.innerHTML = `<svg class="aw3-intro-art" viewBox="0 0 1000 470" preserveAspectRatio="xMidYMid slice" role="img" aria-label="AW III rising above the planet">
     <defs>
       <radialGradient id="${id}-aura"><stop stop-color="#ffd99b" stop-opacity=".81"/><stop offset=".29" stop-color="#c77c47" stop-opacity=".64"/><stop offset=".71" stop-color="#79462c" stop-opacity=".24"/><stop offset="1" stop-color="#603626" stop-opacity="0"/></radialGradient>
+      <radialGradient id="${id}-sun"><stop stop-color="#fffdf0"/><stop offset=".29" stop-color="#fff1c7"/><stop offset=".35" stop-color="#ffd287" stop-opacity=".92"/><stop offset=".58" stop-color="#f68d49" stop-opacity=".33"/><stop offset="1" stop-color="#d86e31" stop-opacity="0"/></radialGradient>
       <linearGradient id="${id}-streak"><stop stop-color="#f1a65d" stop-opacity="0"/><stop offset=".39" stop-color="#e1a46b" stop-opacity=".32"/><stop offset=".5" stop-color="#ffe1b0"/><stop offset=".61" stop-color="#e1a46b" stop-opacity=".32"/><stop offset="1" stop-color="#f1a65d" stop-opacity="0"/></linearGradient>
       <linearGradient id="${id}-sunray" x2="0" y1="0" y2="1"><stop stop-color="#ffdba2" stop-opacity="0"/><stop offset="1" stop-color="#ffc383" stop-opacity=".21"/></linearGradient>
       <radialGradient id="${id}-sea" cx=".5" cy=".06" r=".84"><stop stop-color="#263a4a"/><stop offset=".57" stop-color="#0c1b29"/><stop offset="1" stop-color="#050a11"/></radialGradient>
@@ -68,7 +72,7 @@ function mountIntroArtwork(root: HTMLElement) {
       <linearGradient id="${id}-rim"><stop stop-color="#658591" stop-opacity="0"/><stop offset=".23" stop-color="#8096a8" stop-opacity=".62"/><stop offset=".48" stop-color="#ffd59a"/><stop offset=".74" stop-color="#7f9ea9" stop-opacity=".57"/><stop offset="1" stop-color="#658591" stop-opacity="0"/></linearGradient>
       <linearGradient id="${id}-metal" x2="0" y1="0" y2="1"><stop stop-color="#fff1d4"/><stop offset=".33" stop-color="#e2cbaa"/><stop offset=".53" stop-color="#ac8a65"/><stop offset=".81" stop-color="#c4a788"/><stop offset="1" stop-color="#847052"/></linearGradient>
       <linearGradient id="${id}-glint"><stop stop-color="#fff5d9" stop-opacity="0"/><stop offset=".5" stop-color="#fff5d9"/><stop offset="1" stop-color="#fff5d9" stop-opacity="0"/></linearGradient>
-      <path id="${id}-letters" fill-rule="evenodd" d="M-244 45-199-47h7l45 92h-8l-13-27h-55l-13 27Zm24-34h49l-24.5-51Zm87-58 25 79 26-79h7l26 79 25-79h8l-30 92h-7l-25.5-78-25.5 78h-7l-30-92ZM51-47h7v92h-7Zm59 0h7v92h-7Zm59 0h7v92h-7Z"/>
+      <path id="${id}-letters" fill-rule="evenodd" d="${titleOutline}"/>
       <clipPath id="${id}-letter-clip"><use href="#${id}-letters"/></clipPath>
     </defs>
     <g fill="#bad4e7" aria-hidden="true">
@@ -85,6 +89,7 @@ function mountIntroArtwork(root: HTMLElement) {
       <ellipse cx="500" cy="266" rx="360" ry="1.1" fill="url(#${id}-streak)" opacity=".5"/>
       <ellipse cx="500" cy="277" rx="420" ry="1" fill="url(#${id}-streak)" opacity=".35"/>
     </g>
+    <circle class="aw3-intro-sun" cx="468" cy="275" r="142" fill="url(#${id}-sun)" aria-hidden="true"/>
     <g transform="translate(534 181)" aria-hidden="true">
       <g class="aw3-intro-title">
         <use href="#${id}-letters" transform="translate(2 3)" fill="#433021"/>
@@ -114,7 +119,10 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
       ${options.skip ? '<button class="button secondary cinema-skip" type="button" data-intro-skip>Skip intro</button>' : ''}
     </div></div></article>`;
   const article = root.querySelector('article')!;
-  mountIntroArtwork(article.querySelector<HTMLElement>('.aw3-intro-screen')!);
+  article.style.setProperty('--intro-length', `${introDuration}ms`);
+  const screen = article.querySelector<HTMLElement>('.aw3-intro-screen')!;
+  mountIntroArtwork(screen);
+  const renderer = mountIntroRenderer(screen, titleOutline, fetchGeometry('world'), introDuration);
   const title = article.querySelector<SVGGElement>('.aw3-intro-title')!;
   const playback = article.querySelector<HTMLButtonElement>('[data-intro-playback]')!;
   const finish = article.querySelector<HTMLButtonElement>('[data-intro-finish]');
@@ -122,6 +130,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
 
   function revealTitle() {
     article.classList.remove('aw3-intro-playing', 'aw3-intro-paused');
+    renderer?.finish();
     playback.hidden = motion.matches;
     playback.textContent = 'Replay';
     if (finish) finish.hidden = false;
@@ -129,6 +138,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
 
   function startReel() {
     article.classList.add('aw3-intro-playing');
+    renderer?.start();
     playback.hidden = false;
     playback.textContent = 'Pause';
     if (finish) finish.hidden = true;
@@ -140,8 +150,14 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
   }
 
   playback.addEventListener('click', () => {
-    if (!article.classList.contains('aw3-intro-playing')) startReel();
-    else playback.textContent = article.classList.toggle('aw3-intro-paused') ? 'Resume' : 'Pause';
+    if (!article.classList.contains('aw3-intro-playing')) {
+      startReel();
+      return;
+    }
+    const paused = article.classList.toggle('aw3-intro-paused');
+    if (paused) renderer?.pause();
+    else renderer?.resume();
+    playback.textContent = paused ? 'Resume' : 'Pause';
   });
   title.addEventListener('animationend', event => {
     if (event.animationName === 'aw3-title-reveal') revealTitle();
@@ -154,6 +170,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
   return {
     dispose() {
       motion.removeEventListener('change', updateMotion);
+      renderer?.dispose();
       article.classList.remove('aw3-intro-playing', 'aw3-intro-paused');
     },
   };
