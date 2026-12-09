@@ -74,6 +74,9 @@ svg { display: block; }
 .map-movements .rival circle { stroke: var(--color-rival); }
 .map-aim-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--color-line); }
 .map-aim-toolbar p { margin: 0; color: var(--color-ink); font-size: .9rem; }
+.map-strike-timers { display: grid; gap: 5px; padding: 9px 12px; border-bottom: 1px solid var(--color-line); background: var(--color-surface); }
+.map-strike-timers div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 3px 10px; font-size: .85rem; }
+.map-strike-timers span { color: var(--color-accent); font-variant-numeric: tabular-nums; }
 .map-reticle { display: none; fill: none; stroke: var(--color-accent); stroke-width: 1.6; paint-order: stroke; }
 .game-map.map-aiming, .map-aiming :is(.territory-shape, .map-node) { cursor: crosshair; }
 .map-aiming .territory-shape.aim-target { fill: var(--color-land-selected); stroke: var(--color-accent); stroke-width: 1.65; }

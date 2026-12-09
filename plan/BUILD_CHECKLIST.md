@@ -137,7 +137,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** A player can buy, place and select a valid target for the same unit in both views and complete the order after switching back to 2D.
 
-**2D targeting and turn feedback.** The shared board has an explicit crosshair mode for targetable weapons and Rich shop placements. It highlights legal sites and targets, supports mouse, touch and keyboard selection, and leaves the selected order in its review form. Day resolution supplies actual unit movements for the map to animate without revealing unscouted routes. Practice uses the same movement animation. Motion follows the browser preference.
+**2D targeting and turn feedback.** The shared board has a crosshair mode for weapons and Rich shop placements. Clicking a highlighted country fires an armed weapon and shows the server's impact countdown. Two-shot salvos launch on the second country click. An eligible defender aims the interceptor at the incoming cannon's country during the existing response window. Day resolution supplies actual unit movements for map animations. Motion follows the browser preference.
 
 ## Stage 7 — Ship four cutscenes
 

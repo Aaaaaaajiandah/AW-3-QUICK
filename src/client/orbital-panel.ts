@@ -26,7 +26,7 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
       const remaining = warning.dueAt - activeMs;
       card.querySelector('[data-countdown]')!.textContent = remaining < 0 ? 'Awaiting impact' :
         `${timeLabel(remaining)} to impact${phase === 'paused' ? ' when resumed' : ''}`;
-      card.querySelector('button')!.disabled = !running || !warning.eligible || remaining < 0 || (round.match?.treasury ?? 0) < price;
+      card.querySelector<HTMLButtonElement>('button')!.disabled = !running || !warning.eligible || remaining < 0 || (round.match?.treasury ?? 0) < price;
     }
     for (const cannon of orbital.cannons) {
       const form = consolePanel.querySelector<HTMLFormElement>(`[data-cannon="${cannon.id}"]`)!;
@@ -44,11 +44,11 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
       } else {
         status.textContent = `Charged · ${charges}/${orbital.capacity} shots${charges < orbital.capacity ? ` · ${timeLabel(dayMs + remaining % dayMs)} to next shot` : ''}`;
       }
-      const enabled = running && canFinish && charges > 0;
+      const enabled = running && canFinish && charges > 0 && first.options.length > 1;
       first.disabled = !enabled;
-      second.disabled = !enabled || charges < 2;
-      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-first"]')!.disabled = first.disabled;
-      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-second"]')!.disabled = second.disabled;
+      second.disabled = !enabled || charges < 2 || first.options.length < 3;
+      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-single"]')!.disabled = first.disabled;
+      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-salvo"]')!.disabled = second.disabled;
       for (const option of second.options) option.disabled = option.value !== '' && option.value === first.value;
       if (second.value === first.value || charges < 2) second.value = '';
       form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = !enabled || !first.value;
@@ -64,7 +64,7 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
     focusWarning() {
       const first = warnings.querySelector<HTMLFormElement>('form');
       if (!first) return false;
-      first.focus();
+      (first.querySelector<HTMLButtonElement>('button:enabled') ?? first).focus();
       return true;
     },
     updateClock,
@@ -79,7 +79,7 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
           <p class="account-detail"><span data-countdown></span>${!warning.eligible ? ' · Target no longer controlled' :
             (match?.treasury ?? 0) < price ? ' · Insufficient funds' : ''}</p></div>
           <input type="hidden" name="type" value="orbital-intercept"><input type="hidden" name="salvo" value="${warning.id}">
-          <button class="button primary" type="submit" disabled>Intercept · ${money(price)}</button>
+          <button class="button primary" type="button" data-map-aim="orbital-intercept" disabled>Aim interceptor · ${money(price)}</button>
         </form>`).join('');
         const threatened = new Set(orbital.warnings.flatMap(warning => warning.targets));
         const message = threatened.size ? `Incoming orbital strike on ${[...threatened].map(id => countryById[id].name).join(', ')}.` : '';
@@ -99,9 +99,9 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
         <input type="hidden" name="type" value="orbital-launch"><input type="hidden" name="cannon" value="${cannon.id}">
         ${cannon.dueAt !== null ? `<p class="account-detail">Locked targets · ${cannon.targets.map(name).join(', ')}</p>` : ''}
         <label>Target<select name="target" required><option value="">${targets.length ? 'Choose a rival country' : 'No rival countries'}</option>${choices}</select></label>
-        <button class="button secondary" type="button" data-map-aim="orbital-first">Aim first shot on map</button>
+        <button class="button secondary" type="button" data-map-aim="orbital-single">Aim single shot</button>
         <label>Second target<select name="secondTarget"><option value="">None</option>${choices}</select></label>
-        <button class="button secondary" type="button" data-map-aim="orbital-second">Aim second shot on map</button>
+        <button class="button secondary" type="button" data-map-aim="orbital-salvo">Aim two-shot salvo</button>
         <p class="account-detail" data-charge-cost></p><button class="button primary" type="submit" disabled>Review orbital strike</button>
       </form>`).join('');
       for (const form of content.querySelectorAll<HTMLFormElement>('form')) {

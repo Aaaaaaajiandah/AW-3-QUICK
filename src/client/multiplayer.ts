@@ -232,7 +232,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
       picker?.update(lobby);
     } else {
       if (!board || boardMap !== round.map) {
-        board = mountRoundBoard(game, round.map);
+        board = mountRoundBoard(game, round.map, aimCommand);
         boardMap = round.map;
       }
       board.update(round, lobby.yourCountry);
@@ -414,6 +414,11 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
 
   async function command(fields: Record<string, string>) {
     if (!lobby) return;
+    if (fields.type === 'icbm' || fields.type === 'railgun') {
+      const { target, ...order } = fields;
+      const [to, army] = (target ?? '').split('/');
+      fields = { ...order, to, army };
+    }
     receive(await api<LobbySnapshot>('round/command', {
       ...fields, roundId: String(lobby.round.id), requestId: crypto.randomUUID(),
     }, true));
@@ -433,6 +438,14 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
       'commander-accept': 'Commander proposal accepted.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
+  }
+
+  async function aimCommand(fields: Record<string, string>) {
+    if (busy) throw new Error('Wait for the current action to finish.');
+    busy = true;
+    alert('');
+    try { await command(fields); }
+    finally { busy = false; }
   }
 
   async function changeAccess(action: AdminAction, email: string | null = null) {
@@ -482,18 +495,14 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
         if (!target || !window.confirm(`Pay ${money(richCatalog.revive.price)} to restore ${target.name} with one Soldiers army?`)) return;
       }
       if (fields.type === 'icbm') {
-        const [to, army] = (fields.target ?? '').split('/');
+        const [to] = (fields.target ?? '').split('/');
         const target = countryById[to as CountryId];
         if (!target || !window.confirm(`Queue the ICBM order in ${target.name}? A successful order uses one inventory item.`)) return;
-        delete fields.target;
-        Object.assign(fields, { to, army });
       }
       if (fields.type === 'railgun') {
-        const [to, army] = (fields.target ?? '').split('/');
+        const [to] = (fields.target ?? '').split('/');
         const target = countryById[to as CountryId];
         if (!target || !window.confirm(`Queue the railgun shot against ${fields.count} from the selected stack in ${target.name}?`)) return;
-        delete fields.target;
-        Object.assign(fields, { to, army });
       }
       void run(button, () => command(fields));
     }
