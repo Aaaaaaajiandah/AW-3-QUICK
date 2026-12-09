@@ -1,27 +1,30 @@
-import { introFragmentShader, introVertexShader } from './intro-shader.ts';
+import type { CountryId } from '../game/board.ts';
+import { cinemaFragmentShader, cinemaVertexShader } from './cinema-shader.ts';
 
-type GlobeShape = { path: string; disputed?: boolean };
+type GlobeShape = { id: string; path: string; disputed?: boolean };
+type Scene = { kind: 'intro'; outline: string } | { kind: 'strike' | 'intercept' | 'revive'; country: CountryId; focus: readonly [number, number] };
+const mode = { intro: 0, strike: 1, intercept: 2, revive: 3 };
 
 function compile(gl: WebGLRenderingContext, kind: number, source: string) {
   const shader = gl.createShader(kind);
-  if (!shader) throw new Error('Unable to allocate intro shader');
+  if (!shader) throw new Error('Unable to allocate cinematic shader');
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
   if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return shader;
   gl.deleteShader(shader);
-  throw new Error('Unable to compile intro shader');
+  throw new Error('Unable to compile cinematic shader');
 }
 
 function createProgram(gl: WebGLRenderingContext) {
   const program = gl.createProgram();
-  if (!program) throw new Error('Unable to allocate intro program');
+  if (!program) throw new Error('Unable to allocate cinematic program');
   const shaders: WebGLShader[] = [];
   try {
-    shaders.push(compile(gl, gl.VERTEX_SHADER, introVertexShader));
-    shaders.push(compile(gl, gl.FRAGMENT_SHADER, introFragmentShader));
+    shaders.push(compile(gl, gl.VERTEX_SHADER, cinemaVertexShader));
+    shaders.push(compile(gl, gl.FRAGMENT_SHADER, cinemaFragmentShader));
     for (const shader of shaders) gl.attachShader(program, shader);
     gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('Unable to link intro shader');
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error('Unable to link cinematic shader');
     return program;
   } catch (error) {
     gl.deleteProgram(program);
@@ -60,12 +63,12 @@ function paintTitle(outline: string) {
   return image;
 }
 
-export function mountIntroRenderer(host: HTMLElement, outline: string, geometry: Promise<GlobeShape[]>, duration: number) {
+export function mountCinemaRenderer(host: HTMLElement, scene: Scene, geometry: Promise<GlobeShape[]>, duration: number) {
   const canvas = document.createElement('canvas');
-  canvas.className = 'aw3-intro-render';
+  canvas.className = 'cinema-render';
   canvas.setAttribute('aria-hidden', 'true');
   const context = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
-  if (!context) return null
+  if (!context) return null;
   const gl = context;
 
   let program: WebGLProgram | null = null;
@@ -80,7 +83,7 @@ export function mountIntroRenderer(host: HTMLElement, outline: string, geometry:
 
   function makeTexture(unit: number, source?: HTMLCanvasElement) {
     const texture = gl.createTexture();
-    if (!texture) throw new Error('Unable to allocate intro texture');
+    if (!texture) throw new Error('Unable to allocate cinematic texture');
     textures.push(texture);
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, texture);
@@ -99,7 +102,7 @@ export function mountIntroRenderer(host: HTMLElement, outline: string, geometry:
   try {
     program = createProgram(gl);
     quad = gl.createBuffer();
-    if (!quad) throw new Error('Unable to allocate intro geometry');
+    if (!quad) throw new Error('Unable to allocate cinematic geometry');
     gl.useProgram(program);
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
@@ -108,9 +111,14 @@ export function mountIntroRenderer(host: HTMLElement, outline: string, geometry:
     gl.vertexAttribPointer(vertex, 2, gl.FLOAT, false, 0, 0);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     land = makeTexture(0);
-    makeTexture(1, paintTitle(outline));
+    makeTexture(1, scene.kind === 'intro' ? paintTitle(scene.outline) : undefined);
     gl.uniform1i(gl.getUniformLocation(program, 'uLand'), 0);
     gl.uniform1i(gl.getUniformLocation(program, 'uTitle'), 1);
+    gl.uniform1i(gl.getUniformLocation(program, 'uScene'), mode[scene.kind]);
+    if (scene.kind !== 'intro') {
+      const [longitude, latitude] = scene.focus;
+      gl.uniform2f(gl.getUniformLocation(program, 'uFocus'), longitude * Math.PI / 180, latitude * Math.PI / 180);
+    }
     size = gl.getUniformLocation(program, 'uSize');
     time = gl.getUniformLocation(program, 'uTime');
   } catch {
@@ -181,8 +189,12 @@ export function mountIntroRenderer(host: HTMLElement, outline: string, geometry:
     if (!ctx) return;
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, map.width, map.height);
-    ctx.fillStyle = '#fff';
+    ctx.fillStyle = '#f00';
     for (const shape of shapes) if (!shape.disputed) ctx.fill(new Path2D(shape.path), 'evenodd');
+    if (scene.kind === 'strike' || scene.kind === 'revive') {
+      ctx.fillStyle = '#ff0';
+      for (const shape of shapes) if (shape.id === scene.country && !shape.disputed) ctx.fill(new Path2D(shape.path), 'evenodd');
+    }
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, land);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map);
@@ -190,7 +202,7 @@ export function mountIntroRenderer(host: HTMLElement, outline: string, geometry:
   }).catch(() => {});
 
   return {
-    start() { elapsed = 0; render(); play(); },
+    start(offset = 0) { pause(); elapsed = offset; render(); play(); },
     finish() { pause(); elapsed = duration; render(); },
     pause,
     resume: play,

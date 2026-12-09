@@ -127,9 +127,9 @@ Use the same original visual style across the intro and all three special-event 
 | Sequence | Trigger and storyboard | Initial duration |
 | --- | --- | ---: |
 | First-account intro | Successful first verification. A 3D sun rises behind a rotating Earth, lighting its atmosphere before metallic AW III lettering clears the horizon. Devices without WebGL play the SVG version. Enter or skip to the lobby. | 10 sec |
-| Orbital strike | A strike has resolved. Start from a wide view of the stylized station, cut toward the board target, then dissolve to the crater state on the map. | 8–12 sec |
-| Orbital intercepted | An interception has resolved. Reuse the camera setup, cut to an interception flash before arrival, then show the protected territory and clear the alerts. | 6–10 sec |
-| Country revived | A revival has resolved. Sweep across the darkened territory as borders relight, place the restored banner and starter army, then open its country panel. | 6–10 sec |
+| Orbital strike | A strike has resolved. Lock a crosshair over the highlighted country, show the cannon firing and the shockwave spreading, then hold on the crater. | 8.8 sec |
+| Orbital intercepted | An interception has resolved. Keep Earth out of focus behind the interceptor and cannon as the reticle locks, then show the cannon breaking apart. | 8.2 sec |
+| Country revived | A revival has resolved. Sweep light through the actual country outline and raise a beacon as the territory is restored. | 8.5 sec |
 
 - Build an asset list with one shop icon per item, map outlines and markers, military silhouettes and faction-agnostic skins, detailed unit and structure models for the 3D view, crater and restoration decals, original interface sounds and a reusable cutscene sound bed. Record source and usage rights for assets and keep editable source files.
 - Use consistent icon sizes and readable outlines. Export compressed textures, models and audio with lighter versions for school laptops. Load 3D assets and longer cutscene media on demand.

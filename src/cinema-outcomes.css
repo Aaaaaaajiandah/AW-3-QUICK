@@ -1,0 +1,140 @@
+.outcome-cinema .cinema-stage {
+  --outcome-ink: #ffd19a;
+  position: relative;
+  overflow: hidden;
+  min-height: 232px;
+  aspect-ratio: 2.28;
+  isolation: isolate;
+  background: radial-gradient(ellipse at 64% 50%, #183346, #070d16 78%);
+}
+.outcome-cinema.cinema-compact .cinema-stage { min-height: 0; aspect-ratio: 2.65; }
+.outcome-cinema[data-kind="revive"] .cinema-stage { --outcome-ink: #8ef6cf; }
+.outcome-cinema[data-kind="intercept"] .cinema-stage { --outcome-ink: #ffd9ac; }
+.outcome-world, .outcome-flat-earth, .outcome-art { position: absolute; inset: 0; width: 100%; height: 100%; }
+.outcome-cinema[data-kind="intercept"] .outcome-world { transform: scale(1.04); filter: blur(5px) saturate(.84); }
+.outcome-earth-grid { fill: none; stroke: #6b8798; stroke-width: .6; opacity: .35; }
+.outcome-land { fill: #3e5c66; fill-rule: evenodd; stroke: #6f8a95; stroke-width: .5; }
+.outcome-country-outline { fill: #e7924f36; stroke: #ffbe7b; stroke-width: 1.7; fill-rule: evenodd; }
+[data-kind="revive"] [data-outcome="true"] .outcome-country-outline { fill: #3cba9288; stroke: #86ffd0; }
+[data-kind="strike"] [data-outcome="true"] .outcome-country-outline { fill: #36140eaa; stroke: #c96446; }
+.outcome-art { pointer-events: none; }
+.outcome-orbit { fill: none; stroke: #afc4d1; stroke-width: 1; stroke-dasharray: 3 8; opacity: .3; }
+.outcome-target { fill: none; color: var(--outcome-ink); stroke: currentColor; stroke-width: 1.6; opacity: .55; filter: drop-shadow(0 0 4px #f4995166); }
+.outcome-target circle:nth-child(2) { stroke-dasharray: 2 5; }
+[data-kind="intercept"] .outcome-target { opacity: 0; }
+.outcome-interceptor, .outcome-cannon-orbit, .outcome-interceptor-trail, .outcome-strike-beam,
+.outcome-strike-core, .outcome-orbit-burst, .outcome-orbit-ring, .outcome-orbit-sparks,
+.outcome-strike-burst, .outcome-strike-ring, .outcome-strike-sparks, .outcome-restore-wave { opacity: 0; }
+.outcome-strike-cannon, .outcome-debris { opacity: .82; }
+.outcome-strike-beam, .outcome-interceptor-trail { fill: none; stroke-width: 12; stroke-linecap: round; filter: blur(3px); }
+.outcome-interceptor-trail { stroke-width: 6; filter: blur(1.8px); }
+.outcome-strike-core { fill: none; stroke: #fff6da; stroke-width: 2.4; }
+.outcome-orbit-ring, .outcome-strike-ring { fill: none; stroke: #ffc183; stroke-width: 1.6; }
+.outcome-orbit-ring :last-child, .outcome-strike-ring :last-child { stroke-opacity: .35; }
+.outcome-orbit-sparks, .outcome-strike-sparks { fill: none; stroke: #ffbb7d; stroke-linecap: round; filter: drop-shadow(0 0 3px #ff692f); }
+.outcome-crater { fill: #2b120b4a; stroke: #f3805a; stroke-width: 1.25; opacity: .55; }
+.outcome-crater :last-child { fill: none; stroke-opacity: .24; }
+.outcome-beacon, .outcome-restore-wave { fill: none; stroke: var(--outcome-ink); stroke-width: 1.7; filter: drop-shadow(0 0 4px #4fdfad88); }
+.outcome-beacon { opacity: .78; }
+.outcome-beacon :first-child { stroke-dasharray: 2 8; }
+.outcome-restore-light { opacity: .29; }
+.outcome-playing [data-track] {
+  animation-duration: var(--event-length);
+  animation-delay: var(--event-offset, 0ms);
+  animation-timing-function: linear;
+  animation-fill-mode: both;
+}
+.outcome-playing .outcome-timer { animation-name: outcome-clock; }
+.outcome-playing .outcome-caption-cue { animation-name: outcome-clock; animation-duration: var(--event-cue); }
+.outcome-playing .outcome-target { animation-name: outcome-lock; }
+.outcome-playing .outcome-cannon-orbit { animation-name: outcome-orbiter; }
+.outcome-playing .outcome-interceptor { animation-name: outcome-interceptor-flight; }
+.outcome-playing .outcome-interceptor-trail { animation-name: outcome-trail; }
+.outcome-playing .outcome-orbit-burst, .outcome-playing .outcome-strike-burst { animation-name: outcome-impact; }
+.outcome-playing .outcome-orbit-ring, .outcome-playing .outcome-strike-ring { animation-name: outcome-shockwave; }
+.outcome-playing .outcome-orbit-sparks, .outcome-playing .outcome-strike-sparks { animation-name: outcome-sparks; }
+.outcome-playing .outcome-debris { animation-name: outcome-debris; }
+.outcome-playing .outcome-strike-cannon { animation-name: outcome-strike-cannon; }
+.outcome-playing .outcome-strike-beam, .outcome-playing .outcome-strike-core { animation-name: outcome-beam; }
+.outcome-playing .outcome-crater { animation-name: outcome-crater; }
+.outcome-playing .outcome-beacon { animation-name: outcome-beacon; }
+.outcome-playing .outcome-restore-wave { animation-name: outcome-restoration; }
+.outcome-playing .outcome-restore-light { animation-name: outcome-light; }
+.outcome-paused [data-track] { animation-play-state: paused; }
+
+@keyframes outcome-clock { from { opacity: 0; } to { opacity: 0; } }
+@keyframes outcome-lock {
+  0%, 12% { transform: scale(1.65); opacity: 0; }
+  34% { transform: scale(1.05); opacity: .95; }
+  44%, 51% { transform: scale(1); opacity: .95; }
+  58%, 100% { transform: scale(1.12); opacity: 0; }
+}
+@keyframes outcome-orbiter {
+  0% { opacity: .5; transform: translate(40px, -12px) rotate(-5deg); }
+  44% { opacity: 1; transform: none; }
+  51% { opacity: 1; transform: translate(-2px, 3px); }
+  54%, 100% { opacity: 0; transform: translate(6px, 7px) rotate(5deg); }
+}
+@keyframes outcome-interceptor-flight {
+  0% { opacity: .25; transform: translate(-67px, 44px) scale(.85); }
+  28% { opacity: 1; transform: translate(92px, -49px); }
+  51% { opacity: 1; transform: translate(322px, -170px); }
+  76%, 100% { opacity: 0; transform: translate(612px, -337px); }
+}
+@keyframes outcome-trail {
+  0%, 22% { opacity: 0; stroke-dasharray: 145 630; stroke-dashoffset: 122; }
+  48% { opacity: .9; stroke-dashoffset: -300; }
+  71%, 100% { opacity: 0; stroke-dasharray: 145 630; stroke-dashoffset: -620; }
+}
+@keyframes outcome-impact {
+  0%, 49% { opacity: 0; transform: scale(.11); }
+  54% { opacity: 1; transform: scale(.79); }
+  61% { opacity: .65; transform: scale(1.13); }
+  77%, 100% { opacity: 0; transform: scale(1.68); }
+}
+@keyframes outcome-shockwave {
+  0%, 52% { opacity: 0; transform: scale(.16); }
+  58% { opacity: .88; }
+  79%, 100% { opacity: 0; transform: scale(1.75); }
+}
+@keyframes outcome-sparks {
+  0%, 51% { opacity: 0; transform: scale(.18); }
+  59% { opacity: 1; transform: scale(.82); }
+  78%, 100% { opacity: 0; transform: scale(1.44); }
+}
+@keyframes outcome-debris {
+  0%, 51% { opacity: 0; transform: scale(.15); }
+  60% { opacity: 1; transform: scale(.62) rotate(4deg); }
+  100% { opacity: .82; transform: scale(1) rotate(0); }
+}
+@keyframes outcome-strike-cannon {
+  0% { opacity: .3; transform: translate(55px, -40px); }
+  41% { opacity: 1; transform: none; }
+  53% { opacity: 1; transform: translate(5px, -5px); }
+  100% { opacity: .82; transform: none; }
+}
+@keyframes outcome-beam {
+  0%, 46% { opacity: 0; stroke-dasharray: 420; stroke-dashoffset: 420; }
+  50% { opacity: 1; }
+  55% { opacity: 1; stroke-dasharray: 420; stroke-dashoffset: 0; }
+  64%, 100% { opacity: 0; stroke-dashoffset: 0; }
+}
+@keyframes outcome-crater {
+  0%, 59% { opacity: 0; }
+  100% { opacity: .55; }
+}
+@keyframes outcome-beacon {
+  0%, 28% { opacity: 0; transform: translateY(22px) scale(.61); }
+  63% { opacity: .96; transform: none; }
+  100% { opacity: .78; transform: none; }
+}
+@keyframes outcome-restoration {
+  0%, 39% { opacity: 0; transform: scale(.16); }
+  60% { opacity: .82; }
+  83%, 100% { opacity: 0; transform: scale(1.48); }
+}
+@keyframes outcome-light {
+  0%, 40% { opacity: 0; transform: scale(.4); }
+  62% { opacity: .88; transform: scale(.82); }
+  100% { opacity: .29; transform: none; }
+}

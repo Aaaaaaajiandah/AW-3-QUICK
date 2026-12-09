@@ -1,14 +1,16 @@
-export const introVertexShader = `
+export const cinemaVertexShader = `
 attribute vec2 aPosition;
 void main() { gl_Position = vec4(aPosition, 0.0, 1.0); }
 `;
 
-export const introFragmentShader = `
+export const cinemaFragmentShader = `
 precision highp float;
 uniform vec2 uSize;
 uniform float uTime;
 uniform sampler2D uLand;
 uniform sampler2D uTitle;
+uniform int uScene;
+uniform vec2 uFocus;
 
 const vec3 amber = vec3(1.0, 0.46, 0.16);
 const vec3 ivory = vec3(1.0, 0.79, 0.51);
@@ -74,11 +76,17 @@ vec3 atmosphere(vec3 origin, vec3 ray, vec2 shell, float surface, vec3 sun, floa
 }
 
 vec3 surfaceColor(vec3 normal, vec3 ray, vec3 sun, float t, float power) {
-  vec3 axis = vec3(normal.x, normal.y * 0.86 + normal.z * 0.51, normal.z * 0.86 - normal.y * 0.51);
-  float longitude = atan(axis.x, axis.z) + mix(1.50, 1.88, t);
+  bool countryScene = uScene == 1 || uScene == 3;
+  float tilt = countryScene ? uFocus.y : 0.53;
+  float spin = countryScene ? uFocus.x : mix(1.50, 1.88, t);
+  float s = sin(tilt);
+  float c = cos(tilt);
+  vec3 axis = vec3(normal.x, normal.y * c + normal.z * s, normal.z * c - normal.y * s);
+  float longitude = atan(axis.x, axis.z) + spin;
   float latitude = asin(clamp(axis.y, -1.0, 1.0));
   vec2 map = vec2(fract(longitude / 6.283185 + 0.5), latitude / 3.141593 + 0.5);
-  float land = texture2D(uLand, map).r;
+  vec2 atlas = texture2D(uLand, map).rg;
+  float land = atlas.r;
   float terrain = detail(axis * 15.0 + 3.0);
   float desert = smoothstep(0.28, 0.67, terrain) * (1.0 - smoothstep(0.60, 1.04, abs(latitude)));
   vec3 soil = mix(vec3(0.048, 0.087, 0.060), vec3(0.26, 0.156, 0.077), desert);
@@ -93,7 +101,29 @@ vec3 surfaceColor(vec3 normal, vec3 ray, vec3 sun, float t, float power) {
   float daylight = smoothstep(-0.26, 0.72, dot(normal, sun));
   float edge = pow(1.0 - clamp(dot(normal, -ray), 0.0, 1.0), 3.6);
   float seaShine = pow(max(0.0, dot(normal, normalize(sun - ray))), 31.0) * (1.0 - land) * (1.0 - clouds);
-  return base * (0.19 + 2.26 * daylight * power) + blue * edge * 0.15 + ivory * seaShine * 0.27;
+  vec3 color = base * (0.19 + 2.26 * daylight * power) + blue * edge * 0.15 + ivory * seaShine * 0.27;
+  if (countryScene) {
+    float marked = atlas.g;
+    vec2 dx = vec2(0.0011, 0.0);
+    vec2 dy = vec2(0.0, 0.0018);
+    float boundary = max(abs(texture2D(uLand, map + dx).g - texture2D(uLand, map - dx).g),
+      abs(texture2D(uLand, map + dy).g - texture2D(uLand, map - dy).g));
+    float outline = smoothstep(0.06, 0.83, boundary) * smoothstep(0.06, 0.25, t);
+    if (uScene == 3) {
+      float line = mix(-0.80, 0.82, smoothstep(0.21, 0.76, t));
+      float restored = (1.0 - smoothstep(line - 0.025, line + 0.035, normal.y)) * smoothstep(0.16, 0.42, t);
+      vec3 teal = vec3(0.08, 0.77, 0.61);
+      color = mix(color, vec3(0.051, 0.027, 0.023), marked * (1.0 - restored) * 0.82);
+      color += mix(amber, teal, restored) * outline * (0.24 + 0.86 * restored);
+      color += teal * marked * restored * (0.29 + 0.56 * exp(-abs(normal.y - line) * 23.0));
+    } else {
+      float hit = smoothstep(0.48, 0.66, t);
+      color = mix(color, vec3(0.050, 0.012, 0.006), marked * hit * 0.86);
+      color += amber * (marked * 0.21 + outline * 1.1) * (1.0 - 0.61 * hit);
+      color += vec3(1.0, 0.16, 0.046) * marked * exp(-square((t - 0.53) * 8.0)) * hit * 1.23;
+    }
+  }
+  return color;
 }
 
 vec3 applyTitle(vec3 color, vec3 origin, vec3 ray, float surface, float lens, float t) {
@@ -125,6 +155,13 @@ void main() {
   vec3 origin = vec3(0.0, 0.0, mix(4.05, 3.67, approach));
   vec3 direction = normalize(vec3(p, -lens));
   vec3 center = vec3(mix(-0.08, 0.03, approach), mix(-1.22, -1.13, approach), 0.0);
+  if (uScene == 1 || uScene == 3) {
+    origin.z = mix(4.85, uScene == 1 ? 3.47 : 3.02, approach);
+    center = vec3(0.0);
+  } else if (uScene == 2) {
+    origin.z = mix(4.25, 3.92, approach);
+    center = vec3(mix(0.61, 0.69, approach), -0.75, 0.0);
+  }
   vec3 relative = origin - center;
   float earth = sphere(relative, direction, 1.0).x;
 
@@ -133,10 +170,19 @@ void main() {
   vec2 solarCenter = vec2(mix(-0.14, -0.26, settle), mix(-0.29, 0.022, sunrise) - 0.082 * settle);
   vec3 sunView = normalize(vec3(solarCenter, -lens));
   vec3 sunDirection = normalize(vec3(solarCenter.x * 2.5, 1.9, -2.7));
+  if (uScene != 0) {
+    solarCenter = uScene == 2 ? vec2(0.26, 0.13) : vec2(-0.50, 0.48);
+    sunView = normalize(vec3(solarCenter, -lens));
+    sunDirection = normalize(uScene == 2 ? vec3(-1.2, 1.15, -1.22) : vec3(-0.8, 1.32, 1.8));
+  }
   float height = length(relative - dot(relative, sunView) * sunView) - 1.0;
   float visible = smoothstep(-0.17, 0.07, height);
   float peak = exp(-square((t - 0.43) / 0.145));
   float power = 0.43 + 0.84 * sunrise + 1.26 * peak;
+  if (uScene != 0) {
+    power = uScene == 2 ? 0.56 : 0.52;
+    peak = 0.0;
+  }
   vec2 light = p - solarCenter;
   float distanceToSun = length(light);
   float sunEdge = 1.0 - smoothstep(0.087, 0.092, distanceToSun);
@@ -156,7 +202,7 @@ void main() {
     color += amber * rays * aura * (0.21 + peak * 1.5);
   }
   color += atmosphere(relative, direction, sphere(relative, direction, 1.036), earth, sunDirection, power);
-  color = applyTitle(color, origin, direction, earth, lens, t);
+  if (uScene == 0) color = applyTitle(color, origin, direction, earth, lens, t);
 
   // Bloom and flare are lens effects, so they can cross in front of the silhouette.
   color += ivory * halo * 0.56 + amber * streak * (0.31 + peak * 0.99);

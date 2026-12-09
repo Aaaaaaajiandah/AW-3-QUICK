@@ -273,30 +273,11 @@ svg { display: block; }
 .account-feedback { min-height: 24px; margin-block: 12px 24px; }
 .inbox-command { display: block; margin-top: 12px; padding: 12px; border-radius: var(--radius-control); background: var(--color-bg); color: var(--color-ink); overflow-wrap: anywhere; }
 .cinema { overflow: clip; max-width: 900px; margin-inline: auto; border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-panel); }
-.cinema-stage { --scene-ink: #e5bd83; position: relative; display: grid; place-items: center; min-height: 225px; aspect-ratio: 2.28; overflow: hidden; background: radial-gradient(ellipse at 49% 40%, #21364a, #0a1420 72%); isolation: isolate; }
-.cinema-globe { position: absolute; width: min(87%, 640px); height: auto; overflow: visible; }
-.cinema-ocean { fill: #13283b; stroke: #9ec0d5; stroke-width: 1.9; }
-.cinema-land { fill: #426577; fill-rule: evenodd; stroke: #8aabb9; stroke-width: 1; }
-.cinema-grid { fill: none; stroke: #486c82; stroke-opacity: .8; }
-.cinema-orbit { fill: none; stroke: var(--scene-ink); stroke-dasharray: 6 7; stroke-width: 2; opacity: .65; }
-.cinema-location { fill: none; stroke: var(--scene-ink); stroke-width: 2; }
-.cinema-location circle:first-child { fill: var(--scene-ink); fill-opacity: .34; }
-.cinema[data-kind="strike"] .cinema-stage[data-beat="1"] { --scene-ink: #ffad8a; }
-.cinema:is([data-kind="revive"], [data-kind="intercept"]) .cinema-stage { --scene-ink: #91e4d3; }
-.cinema-symbol { position: relative; display: grid; place-items: center; width: clamp(50px, 13%, 108px); aspect-ratio: 1; color: var(--scene-ink); background: #0c1925e8; border: 1px solid currentColor; border-radius: 50%; box-shadow: 0 0 30px #07121c; }
-.cinema-symbol:empty { display: none; }
-.cinema-symbol svg { width: 68%; height: 68%; }
-.cinema-playing .cinema-globe { animation: cinema-globe-in 2.6s ease-out both; }
-.cinema-playing .cinema-symbol svg { animation: cinema-unit-in .8s ease-out both; }
-.cinema-playing .cinema-location circle:last-of-type { animation: cinema-ring 1.65s ease-out both; }
-@keyframes cinema-globe-in { from { opacity: .65; transform: scale(.9) translateY(5%); } to { opacity: 1; transform: none; } }
-@keyframes cinema-unit-in { from { opacity: .15; transform: translateY(14%) scale(.88); } to { opacity: 1; transform: none; } }
-@keyframes cinema-ring { from { opacity: .3; r: 16; } to { opacity: .8; r: 43; } }
 .account-cinema { margin-block: clamp(18px, 8vh, 76px) 24px; }
 .aw3-intro { --intro-length: 10s; background: #080d15; }
 .aw3-intro-screen { position: relative; min-height: 255px; aspect-ratio: 2.15; isolation: isolate; overflow: hidden; background: radial-gradient(ellipse at 50% 62%, #0e1723, #070b13 78%); }
 .aw3-intro-screen::after { content: ''; position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse at 50% 49%, transparent 37%, #060b14a6 88%, #070b13); }
-.aw3-intro-art, .aw3-intro-render { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.aw3-intro-art, .cinema-render { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 .aw3-intro-land { fill: #314d58; stroke: #567381; stroke-width: .75; fill-rule: evenodd; }
 .aw3-intro-grid { fill: none; stroke: #627b8d; stroke-opacity: .24; stroke-width: .85; }
 .aw3-intro-rim { fill: none; stroke-width: 1.8; filter: drop-shadow(0 0 5px #d79b586e); }
@@ -351,7 +332,6 @@ svg { display: block; }
 .cinema-gallery header h2 { margin: 0; }
 .cinema-gallery label { display: grid; justify-items: start; gap: 5px; margin: 10px 0 14px; }
 .live-cinema { position: fixed; z-index: 10; inset: auto 12px 12px auto; width: min(345px, calc(100vw - 24px)); box-shadow: 0 10px 40px #0009; }
-.cinema-compact .cinema-stage { min-height: 0; aspect-ratio: 3; }
 .cinema-compact .cinema-body { padding: 9px 11px; gap: 5px; font-size: .88rem; }
 .cinema-compact .cinema-controls .button { padding: 4px 7px; min-height: 32px; }
 .lobby-heading { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
@@ -437,6 +417,5 @@ svg { display: block; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto; }
   button:not(:disabled):active { transform: none; }
-  .cinema-playing :is(.cinema-globe, .cinema-symbol svg, .cinema-location circle:last-of-type) { animation: none; }
   .aw3-intro-playing :is(.aw3-intro-world, .aw3-intro-light, .aw3-intro-sun, .aw3-intro-title, .aw3-intro-glint) { animation: none; }
 }

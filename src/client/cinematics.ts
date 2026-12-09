@@ -1,15 +1,13 @@
-import { countryById, type CountryId } from '../game/board.ts';
+import type { CountryId } from '../game/board.ts';
 import type { SceneCue } from '../game/lobby.ts';
 import { escapeHtml } from './dom.ts';
-import { globeVector } from './globe-projection.ts';
-import { icon, iconPaths } from './icons.ts';
-import { mountIntroRenderer } from './intro-renderer.ts';
+import { mountCinemaRenderer } from './cinema-renderer.ts';
+import { mountOutcomeScene } from './cinema-outcomes.ts';
 import { fetchGeometry } from './map.ts';
 import { globeView, WorldGlobe } from './world-globe.ts';
 
 type Scene = SceneCue | { kind: 'intro' };
 type Kind = Scene['kind'];
-type Beat = { title: string; caption: string; seconds: number; glyph?: keyof typeof iconPaths };
 type SceneOptions = { finish?: () => void; skip?: () => void; onEnd?: () => void; compact?: boolean };
 
 export const sceneNames = {
@@ -21,40 +19,10 @@ let introCount = 0;
 const introDuration = 10_000;
 const titleOutline = 'M-244 45-199-47h7l45 92h-8l-13-27h-55l-13 27Zm24-34h49l-24.5-51Zm87-58 25 79 26-79h7l26 79 25-79h8l-30 92h-7l-25.5-78-25.5 78h-7l-30-92ZM51-47h7v92h-7Zm59 0h7v92h-7Zm59 0h7v92h-7Z';
 
-function storyboard(scene: SceneCue): Beat[] {
-  const country = countryById[scene.country].name;
-  if (scene.kind === 'strike') return [
-    { title: 'Salvo resolved', caption: `An orbital strike reached ${country}.`, seconds: 3, glyph: 'orbital' },
-    { title: 'Country ruined', caption: `${country} lost its stationed units, structures and income.`, seconds: 4, glyph: 'crosshair' },
-  ];
-  if (scene.kind === 'intercept') return [
-    { title: 'Interceptor launched', caption: `The cannon above ${country} was intercepted during its response window.`, seconds: 3, glyph: 'interceptor' },
-    { title: 'Salvo canceled', caption: 'The cannon and all of its pending strikes were removed.', seconds: 4, glyph: 'shelter' },
-  ];
-  return [
-    { title: 'Restoration confirmed', caption: `${country} rejoined its former owner.`, seconds: 3, glyph: 'reset' },
-    { title: 'Country restored', caption: 'One Soldiers army is stationed there and base income has resumed.', seconds: 4, glyph: 'soldiers' },
-  ];
-}
-
 function drawLand(globe: WorldGlobe, land: Element) {
   void fetchGeometry('world').then(shapes => {
     if (land.isConnected) land.setAttribute('d', shapes.filter(shape => !shape.disputed).map(shape => globe.polygon(shape)).join(''));
   }).catch(() => {});
-}
-
-function mountArt(root: HTMLElement, country: CountryId) {
-  const globe = new WorldGlobe();
-  const focus = countryById[country].at;
-  globe.face(...focus);
-  const point = globe.project(globeVector(...focus));
-  root.innerHTML = `<svg class="cinema-globe" viewBox="0 0 ${globeView.width} ${globeView.height}" aria-hidden="true">
-    <circle class="cinema-ocean" cx="490" cy="380" r="${globeView.radius}"/>
-    <path class="cinema-grid" d="${globe.grid()}"/><path class="cinema-land"/>
-    <g class="cinema-location" transform="translate(${point.x} ${point.y})"><circle r="20"/><circle r="37"/><path d="M-53 0h34m38 0h34M0-53v34m0 38v34"/></g>
-    <ellipse class="cinema-orbit" cx="490" cy="380" rx="432" ry="110" transform="rotate(-22 490 380)"/>
-  </svg><div class="cinema-symbol" aria-hidden="true"></div>`;
-  drawLand(globe, root.querySelector('.cinema-land')!);
 }
 
 function mountIntroArtwork(root: HTMLElement) {
@@ -122,7 +90,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
   article.style.setProperty('--intro-length', `${introDuration}ms`);
   const screen = article.querySelector<HTMLElement>('.aw3-intro-screen')!;
   mountIntroArtwork(screen);
-  const renderer = mountIntroRenderer(screen, titleOutline, fetchGeometry('world'), introDuration);
+  const renderer = mountCinemaRenderer(screen, { kind: 'intro', outline: titleOutline }, fetchGeometry('world'), introDuration);
   const title = article.querySelector<SVGGElement>('.aw3-intro-title')!;
   const playback = article.querySelector<HTMLButtonElement>('[data-intro-playback]')!;
   const finish = article.querySelector<HTMLButtonElement>('[data-intro-finish]');
@@ -178,75 +146,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
 
 export function mountScene(root: HTMLElement, scene: Scene, options: SceneOptions = {}) {
   if (scene.kind === 'intro') return mountTitleIntro(root, options);
-  const beats = storyboard(scene);
-  const motion = matchMedia('(prefers-reduced-motion: reduce)');
-  let frame = 0;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let playing = !motion.matches;
-  let disposed = false;
-  root.innerHTML = `<article class="cinema ${options.compact ? 'cinema-compact' : ''}" data-kind="${scene.kind}" aria-label="${sceneNames[scene.kind]}">
-    <div class="cinema-stage" aria-hidden="true"></div>
-    <div class="cinema-body"><div class="cinema-caption" aria-live="polite" aria-atomic="true"><h2></h2><p></p></div>
-    <div class="cinema-controls">
-      <button class="button secondary" type="button" data-cinema="prev" aria-label="Previous scene">${icon('previous')}</button>
-      <button class="button secondary" type="button" data-cinema="toggle"></button>
-      <button class="button secondary" type="button" data-cinema="next" aria-label="Next scene">${icon('next')}</button>
-      ${options.skip ? `<button class="button secondary cinema-skip" type="button" data-cinema="skip">${options.compact ? 'Dismiss' : 'Skip cutscene'}</button>` : ''}
-    </div></div></article>`;
-  const article = root.querySelector('article')!;
-  const stage = article.querySelector<HTMLElement>('.cinema-stage')!;
-  const control = (action: string) => article.querySelector<HTMLButtonElement>(`[data-cinema="${action}"]`);
-  mountArt(stage, scene.country);
-
-  function pause() {
-    playing = false;
-    clearTimeout(timer);
-    article.classList.remove('cinema-playing');
-    control('toggle')!.textContent = frame === beats.length - 1 ? 'Replay' : 'Play';
-  }
-
-  function draw() {
-    clearTimeout(timer);
-    const beat = beats[frame];
-    const final = frame === beats.length - 1;
-    stage.dataset.beat = String(frame);
-    stage.querySelector('.cinema-symbol')!.innerHTML = beat.glyph ? icon(beat.glyph) : '';
-    const heading = article.querySelector('h2')!;
-    heading.textContent = beat.title;
-    article.querySelector('.cinema-caption p')!.textContent = beat.caption;
-    article.classList.toggle('cinema-playing', playing);
-    control('prev')!.disabled = frame === 0;
-    control('next')!.disabled = final;
-    control('toggle')!.textContent = playing ? 'Pause' : final ? 'Replay' : 'Play';
-    if (playing) timer = setTimeout(() => {
-      if (!article.isConnected || disposed) return;
-      if (final) {
-        pause();
-        options.onEnd?.();
-      } else {
-        frame += 1;
-        draw();
-      }
-    }, beat.seconds * 1000);
-  }
-
-  article.addEventListener('click', event => {
-    const action = (event.target as Element).closest<HTMLButtonElement>('[data-cinema]')?.dataset.cinema;
-    if (action === 'skip') options.skip?.();
-    else if (action === 'prev' || action === 'next') {
-      frame += action === 'prev' ? -1 : 1;
-      draw();
-    } else if (action === 'toggle') {
-      if (playing) pause();
-      else {
-        if (frame === beats.length - 1) frame = 0;
-        playing = true;
-        draw();
-      }
-    }
-  });
-  draw();
-  return { dispose() { disposed = true; clearTimeout(timer); } };
+  return mountOutcomeScene(root, scene, { ...options, title: sceneNames[scene.kind] });
 }
 
 export function createSceneGallery() {
