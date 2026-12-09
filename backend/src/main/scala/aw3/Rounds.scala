@@ -341,7 +341,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           round.copy(phase = "running", runningSince = Some(at))
         case "end" =>
           if round.phase != "paused" && round.phase != "running" then throw RequestError(409, "Only an active round can end.")
-          if !account.fresh(at) then throw RequestError(403, "Request a fresh sign-in link before ending the round.")
+          if !account.fresh(at) then throw RequestError(403, if account.isLocalAdmin then "Sign in again before ending the round."
+            else "Request a fresh sign-in link before ending the round.")
           ended(round, at)
         case "new" =>
           if round.phase != "ended" then throw RequestError(409, "End the current round before opening a new lobby.")

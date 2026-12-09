@@ -15,6 +15,8 @@ npm run dev
 
 Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser files and launches the Scala server. Restart it after changing source files. With the browser already built, `cd backend` and `sbt run` also start the server.
 
+When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin sign-in** under **Multiplayer** on `127.0.0.1`. The username is `admin`, and the ignored file holds a salted password verifier. To remove local admin access, remove that file and restart the dev server. Hosted mode uses verified school accounts.
+
 ## Try a shared round
 
 1. Click **Multiplayer** and create an account with a fictional test identity, such as `pilot@bsd48.org`.

@@ -225,6 +225,13 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     val body = json(exchange)
     db.locked {
       path match
+        case "/api/local-admin" =>
+          val remote = exchange.getRemoteAddress.getAddress
+          if bind != "127.0.0.1" || publicOrigin.isDefined || !remote.isLoopbackAddress then
+            throw RequestError(404, "Endpoint not found.")
+          val issued = accounts.signInLocal(text(body,"username"), text(body,"password"), remote.getHostAddress, session)
+          publish(snapshot = true)
+          Reply(200, accounts.response(accounts.session(Some(issued))), Some(cookie(Session, issued, Accounts.SessionSeconds)))
         case "/api/verify" =>
           val token = text(body,"token")
           if !TokenPattern.matches(token) then throw RequestError(400, "Invalid verification link.")

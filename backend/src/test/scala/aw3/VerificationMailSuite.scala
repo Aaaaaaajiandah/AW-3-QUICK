@@ -24,6 +24,48 @@ final class VerificationMailSuite extends FunSuite:
       "https://game.example.test")
   }
 
+  test("local password sign-in grants round admin access and its session is rejected without local mode") {
+    val dist = Path.of("../dist")
+    val data = GameData.load(dist.resolve("game-data.json"))
+    val now = () => 1_000_000L
+    val verifier = LocalAdmin.fromVerifier("11" * 16 + ":b654cec3746c55ebec4814beb06acb728a8c13d1009545ff7766fcabbde61a48")
+    val credentials = Obj("username" -> "admin", "password" -> "role-fixture-password")
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, None, localAdmin = Some(verifier))
+      val rounds = new Rounds(db, new Game(data), now, 60_000)
+      val session = Using.resource(new Web(db, accounts, rounds, data, dist, 0)) { app =>
+        app.start()
+        val client = HttpClient.newHttpClient()
+        val origin = s"http://127.0.0.1:${app.addressPort}"
+        def post(path: String, body: Obj, cookie: String = ""): HttpResponse[String] =
+          val request = HttpRequest.newBuilder(URI.create(origin + path)).timeout(Duration.ofSeconds(5))
+            .header("Origin", origin).header("Content-Type", "application/json")
+          if cookie.nonEmpty then request.header("Cookie", cookie)
+          client.send(request.POST(HttpRequest.BodyPublishers.ofString(ujson.write(body))).build(), HttpResponse.BodyHandlers.ofString())
+        assertEquals(post("/api/local-admin", Obj("username" -> "admin", "password" -> "wrong")).statusCode(), 401)
+        val signedIn = post("/api/local-admin", credentials)
+        assertEquals(signedIn.statusCode(), 200)
+        val result = ujson.read(signedIn.body())
+        assert(result("localAdminAvailable").bool)
+        assertEquals(result("account")("role").str, "admin")
+        assertEquals(result("account")("intro").str, "skipped")
+        assert(result("account")("freshAuth").bool)
+        val cookie = signedIn.headers().firstValue("Set-Cookie").orElseThrow().takeWhile(_ != ';')
+        val map = post("/api/round/admin", Obj("roundId" -> "1", "action" -> "map", "map" -> "asia-pacific"), cookie)
+        assertEquals(map.statusCode(), 200)
+        assertEquals(ujson.read(map.body())("round")("map").str, "asia-pacific")
+        assertEquals(post("/api/email", Obj("email" -> "fixture@bsd48.org"), cookie).statusCode(), 403)
+        for _ <- 1 to 8 do
+          assertEquals(post("/api/local-admin", Obj("username" -> "wrong", "password" -> "wrong")).statusCode(), 401)
+        assertEquals(post("/api/local-admin", credentials).statusCode(), 429)
+        cookie.stripPrefix("aw3_session=")
+      }
+      val disabled = new Accounts(db, now, None)
+      assert(disabled.session(Some(session)).isEmpty)
+      assertEquals(intercept[RequestError](disabled.signInLocal("admin", "role-fixture-password", "127.0.0.1", None)).status, 404)
+    }
+  }
+
   test("hosted signup sends a retry-safe verification email and verifies through the HTTPS origin") {
     val requests = new LinkedBlockingQueue[(String, String, Obj)]()
     val received = new AtomicInteger()

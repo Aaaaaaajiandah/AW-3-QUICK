@@ -7,7 +7,7 @@ import { mountLobbyPicker } from './lobby-picker.ts';
 import { mountRoundBoard } from './round-board.ts';
 import { mountScene, sceneNames, type createSceneGallery } from './cinematics.ts';
 
-type AccountResponse = { account: AccountSession | null };
+type AccountResponse = { account: AccountSession | null; localAdminAvailable: boolean };
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
 type LinkResponse = { delivery: 'email' | 'development' };
 type PendingLink = RequestForm & LinkResponse;
@@ -48,6 +48,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
   let settings = false;
   let adminAccess: AdminAccess | null = null;
   let account: AccountSession | null = null;
+  let localAdminAvailable = false;
   let waiting: PendingLink | null = null;
   let lobby: LobbySnapshot | null = null;
   let connection: EventSource | null = null;
@@ -76,11 +77,20 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
       <label>Real name<input name="realName" autocomplete="name" required maxlength="160"></label>
       <label>Display name<input name="displayName" autocomplete="nickname" required maxlength="160"></label>
     </div><p class="account-detail">Other players see your display name in the lobby.</p>` : '';
-    return `${title('Multiplayer', 'Use a verified school account to enter the shared lobby.')}
+    return `${title('Multiplayer', localAdminAvailable ? 'Sign in to the shared lobby.' : 'Use a verified school account to enter the shared lobby.')}
+      ${localAdminAvailable ? `<div class="account-card local-admin-card"><h2>Local admin sign-in</h2>${localAdminForm(false)}</div>` : ''}
       <div class="account-card"><h2>${signup ? 'Create your account' : 'Sign in'}</h2>
       <form class="account-form" data-form="${signup ? 'signup' : 'signin'}">${fields}${emailField('School email')}
         <button class="button primary" type="submit">${signup ? 'Send verification link' : 'Send sign-in link'}</button>
       </form><button class="button secondary" type="button" data-account="toggle-auth">${signup ? 'I already have an account' : 'Create an account'}</button></div>`;
+  }
+
+  function localAdminForm(refresh: boolean) {
+    return `<form class="account-form" data-form="local-admin">
+      <label>Username<input name="username" autocomplete="username" required maxlength="32"${refresh ? ' value="admin"' : ''}></label>
+      <label>Password<input type="password" name="password" autocomplete="current-password" required maxlength="128"></label>
+      <button class="button primary" type="submit">${refresh ? 'Sign in again' : 'Sign in as admin'}</button>
+    </form>`;
   }
 
   function waitingView(request: PendingLink) {
@@ -102,6 +112,10 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
   }
 
   function settingsView() {
+    if (account?.localAdmin) return `${title('Local admin', 'Sign in again to refresh your round controls.')}
+      <div class="account-card">${localAdminForm(true)}<div class="account-actions">
+        <button class="button secondary" type="button" data-account="back">Back to round</button>
+        <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>`;
     return `${title('Account', escapeHtml(account!.displayName))}
       <div class="account-card"><h2>Change school email</h2>
         <p class="account-detail">Current address: ${escapeHtml(account!.email)}. The new address takes effect after verification.</p>
@@ -193,7 +207,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
           <label>Active game days<input type="number" name="durationDays" min="1" max="365" value="${round.durationDays}" required></label>
           <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>`
           : round.phase === 'ended' ? button('new', 'Open next lobby')
-            : `${button(round.phase === 'paused' ? 'resume' : 'pause', round.phase === 'paused' ? 'Resume round' : 'Pause round')}${button('end', 'End round')}${button('refresh', 'Get fresh sign-in link')}`;
+            : `${button(round.phase === 'paused' ? 'resume' : 'pause', round.phase === 'paused' ? 'Resume round' : 'Pause round')}${button('end', 'End round')}${button('refresh', account.localAdmin ? 'Sign in again' : 'Get fresh sign-in link')}`;
         const access = account.role === 'owner' ? '<button class="button secondary" type="button" data-account="admin-access">Manage admins</button>' : '';
         admin.innerHTML = `<section class="round-admin-card"><h2>Round controls</h2><div class="account-actions">${controls}${access}</div>
           ${round.audit.length ? `<details><summary>Admin activity</summary><ul>${round.audit.map(entry => `<li>${escapeHtml(entry.actor)} · ${actionNames[entry.action]} · ${new Date(entry.at).toLocaleString()}</li>`).join('')}</ul></details>` : ''}</section>`;
@@ -343,11 +357,12 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
       updateRound();
       void api<AccountResponse>('session').then(result => {
         if (connection !== stream) return;
+        localAdminAvailable = result.localAdminAvailable;
         if (!result.account) {
           disconnect();
           lobby = null;
           account = null;
-          alert('Your session ended. Request a new sign-in link.');
+          alert('Your session ended. Sign in again.');
           render();
         }
       }).catch(() => {});
@@ -360,16 +375,39 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
         ? await api<AccountResponse>('session')
         : await api<AccountResponse>('verify', { token: verification });
       account = result.account;
+      localAdminAvailable = result.localAdminAvailable;
     } catch (error) {
       alert(error instanceof Error ? error.message : 'Unable to load your account.');
       if (verification !== null) {
         signup = false;
-        account = await api<AccountResponse>('session').then(result => result.account).catch(() => null);
+        const result = await api<AccountResponse>('session').catch(() => null);
+        account = result?.account ?? null;
+        localAdminAvailable = result?.localAdminAvailable ?? false;
       }
     }
     ready = true;
     render(visible);
     connect();
+  }
+
+  async function signInLocal(fields: Record<string, string>) {
+    const result = await api<AccountResponse>('local-admin', { username: fields.username, password: fields.password });
+    disconnect();
+    account = result.account;
+    localAdminAvailable = result.localAdminAvailable;
+    settings = false;
+    lobby = null;
+    pendingScenes = [];
+    render(true);
+    connect();
+  }
+
+  function openSettings() {
+    settings = true;
+    disconnect();
+    alert('');
+    render(true);
+    if (account?.localAdmin) root.querySelector<HTMLInputElement>('[name="password"]')?.focus();
   }
 
   async function run(control: HTMLButtonElement | null, action: () => Promise<void>) {
@@ -472,6 +510,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
     const fields = Object.fromEntries(new FormData(form).entries()) as Record<string, string>;
     const button = event.submitter as HTMLButtonElement | null;
     if (route === 'reservation') void run(button, () => reserve(fields.country));
+    else if (route === 'local-admin') void run(button, () => signInLocal(fields));
     else if (route === 'round-start') void run(button, () => manage('start', fields));
     else if (route === 'round-map') void run(button, () => manage('map', fields));
     else if (route === 'round-command') {
@@ -532,7 +571,8 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
     }
     const action = button.dataset.roundAdmin as RoundAction | 'refresh' | undefined;
     if (action) {
-      if (action === 'refresh' && account) void run(button, () => sendLink({ route: 'signin', fields: { email: account!.email } }));
+      if (action === 'refresh' && account?.localAdmin) openSettings();
+      else if (action === 'refresh' && account) void run(button, () => sendLink({ route: 'signin', fields: { email: account!.email } }));
       else if (action !== 'refresh' && (action !== 'end' || window.confirm('End the round and finalize standings?'))) void run(button, () => manage(action));
       return;
     }
@@ -553,10 +593,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null,
         connect();
         break;
       case 'settings':
-        settings = true;
-        disconnect();
-        alert('');
-        render(true);
+        openSettings();
         break;
       case 'admin-access':
         void run(button, async () => {

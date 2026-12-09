@@ -14,6 +14,7 @@ export type AccountSession = AccountAccess & {
   displayName: string;
   email: string;
   intro: IntroState;
+  localAdmin: boolean;
 };
 
 export type AdminAction = 'invite' | 'cancel' | 'revoke' | 'accept';

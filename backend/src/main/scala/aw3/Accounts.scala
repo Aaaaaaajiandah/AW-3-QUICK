@@ -9,6 +9,7 @@ import ujson.{Null, Obj, Value}
 final case class Account(id: Long, email: String, displayName: String, intro: String, role: String, authenticatedAt: Long):
   def fresh(now: Long): Boolean = authenticatedAt > 0 && now >= authenticatedAt && now - authenticatedAt < 600_000
   def canManage: Boolean = role == "owner" || role == "admin"
+  def isLocalAdmin: Boolean = email == LocalAdmin.Address
 
 object Accounts:
   val SessionSeconds = 7 * 24 * 60 * 60
@@ -36,7 +37,8 @@ object Accounts:
 
   def hash(text: String): String = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(UTF_8)))
 
-final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], mail: Option[VerificationDispatch] = None):
+final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], mail: Option[VerificationDispatch] = None,
+    localAdmin: Option[LocalAdmin] = None):
   import Accounts.*
   private val owner = ownerEmail.filter(_.nonEmpty).map(email)
   private val LinkLifetime = 30 * 60_000L
@@ -67,13 +69,15 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
   }
   val admins = new Admins(db, now)
   def delivery: String = if mail.isDefined then "email" else "development"
+  def localAdminAvailable: Boolean = localAdmin.nonEmpty
 
   private def accountByEmail(address: String): Option[Long] =
     db.one("SELECT id FROM accounts WHERE email = ?", address)(_.getLong(1))
 
   def session(raw: Option[String]): Option[Account] = raw.flatMap { secret =>
     db.one("""SELECT a.id, a.email, a.display_name, a.intro, a.role, s.authenticated_at
-      FROM accounts a JOIN sessions s ON s.account_id = a.id WHERE s.hash = ? AND s.expires > ?""", hash(secret), now()) { row =>
+      FROM accounts a JOIN sessions s ON s.account_id = a.id WHERE s.hash = ? AND s.expires > ? AND (a.email <> ? OR ?)""",
+      hash(secret), now(), LocalAdmin.Address, localAdminAvailable) { row =>
       Account(row.getLong(1), row.getString(2), row.getString(3), row.getString(4), row.getString(5), row.getLong(6))
     }
   }
@@ -83,6 +87,7 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
     data("displayName") = account.displayName
     data("email") = account.email
     data("intro") = account.intro
+    data("localAdmin") = account.isLocalAdmin
     data
 
   def logout(secret: String): Unit = db.update("DELETE FROM sessions WHERE hash = ?", hash(secret))
@@ -94,8 +99,26 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
     db.update("""INSERT INTO mail_limits (subject,count,expires) VALUES (?,1,?)
       ON CONFLICT (subject) DO UPDATE SET count = count + 1 WHERE count < ?""", subject, at + RequestWindow, limit) != 0
 
+  def signInLocal(username: String, password: String, ip: String, previous: Option[String]): String =
+    val admin = localAdmin.getOrElse(throw RequestError(404, "Endpoint not found."))
+    val subject = s"local-admin:$ip"
+    val at = now()
+    val allowed = db.transaction {
+      db.update("DELETE FROM mail_limits WHERE subject = ? AND expires <= ?", subject, at)
+      charge(subject, 8, at)
+    }
+    if !allowed then throw RequestError(429, "Too many attempts. Try again in 15 minutes.")
+    if !admin.accepts(username, password) then throw RequestError(401, "Incorrect username or password.")
+    db.transaction {
+      db.update("DELETE FROM mail_limits WHERE subject = ?", subject)
+      db.update("""INSERT INTO accounts (email,real_name,display_name,verified_at,intro,role)
+        VALUES (?,?,?,?,'skipped','admin') ON CONFLICT (email) DO NOTHING""", LocalAdmin.Address, "Local Admin", "Admin", at)
+      issueSession(accountByEmail(LocalAdmin.Address).get, previous, at)
+    }
+
   def issue(address: String, request: String, browser: String, origin: String, ip: String,
       account: Option[Account], signup: Option[Obj]): Unit =
+    if account.exists(_.isLocalAdmin) then throw RequestError(403, "The local admin uses password sign-in.")
     val (allowed, message) = db.transaction {
       val at = now()
       db.update("DELETE FROM mail_limits WHERE expires <= ?", at)
@@ -149,7 +172,7 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
     val existing = accountByEmail(address)
     val id = kind match
       case "change" =>
-        val current = session(currentSession).filter(_.id == target).getOrElse(throw RequestError(403,
+        val current = session(currentSession).filter(account => account.id == target && !account.isLocalAdmin).getOrElse(throw RequestError(403,
           "Open the link in a browser signed in to the account that requested the change."))
         if existing.isDefined then throw RequestError(409, "This school email is already in use.")
         db.update("UPDATE accounts SET email = ?, verified_at = ? WHERE id = ?", address, at, current.id)
@@ -168,10 +191,14 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
     if owner.contains(address) && db.update("""UPDATE accounts SET role = 'owner' WHERE id = ?
       AND NOT EXISTS (SELECT 1 FROM accounts WHERE role = 'owner')""", id) != 0 then
       admins.record("owner", id, address, at)
-    currentSession.foreach(logout)
+    issueSession(id, currentSession, at)
+  }
+
+  private def issueSession(id: Long, previous: Option[String], at: Long): String =
+    previous.foreach(logout)
     val issued = token()
     db.update("INSERT INTO sessions (hash,account_id,expires,authenticated_at) VALUES (?,?,?,?)", hash(issued), id, at + SessionSeconds * 1000L, at)
     issued
-  }
 
-  def response(account: Option[Account]): Obj = Obj("account" -> account.fold[Value](Null)(publicSession))
+  def response(account: Option[Account]): Obj = Obj("account" -> account.fold[Value](Null)(publicSession),
+    "localAdminAvailable" -> localAdminAvailable)

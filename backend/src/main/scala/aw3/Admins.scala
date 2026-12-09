@@ -31,7 +31,7 @@ final class Admins(db: Database, now: () => Long):
   def view(actor: Account): Obj =
     if current(actor).role != "owner" then throw RequestError(403, "Only the owner can manage admin access.")
     Obj(
-      "admins" -> Arr.from(db.rows("SELECT email,display_name FROM accounts WHERE role = 'admin' ORDER BY display_name,email") { row =>
+      "admins" -> Arr.from(db.rows("SELECT email,display_name FROM accounts WHERE role = 'admin' AND email <> ? ORDER BY display_name,email", LocalAdmin.Address) { row =>
         Obj("email" -> row.getString(1), "displayName" -> row.getString(2))
       }),
       "invitations" -> Arr.from(db.rows("SELECT email,expires FROM admin_invitations WHERE expires > ? ORDER BY expires DESC,email", now()) { row =>

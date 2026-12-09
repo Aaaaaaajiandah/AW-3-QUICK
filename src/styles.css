@@ -253,6 +253,7 @@ svg { display: block; }
   background: var(--color-panel);
 }
 .account-card h2 { font-size: 1.12rem; font-weight: 650; }
+.local-admin-card { margin-bottom: 16px; }
 .admin-access-grid .log-row { align-items: center; }
 .admin-access-grid .log-row div { min-width: 0; overflow-wrap: anywhere; }
 .admin-access-grid .log-row > span { white-space: normal; text-align: right; }
