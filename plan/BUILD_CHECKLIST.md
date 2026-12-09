@@ -74,7 +74,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 ## Stage 4 — Build the economy and regular gameplay
 
-- [x] Put Multiplayer in the main navigation and give Shop a multiplayer checkout for standard and rich items.
+- [x] Use Map for the shared lobby, territory, and round overview. Put the order queue, inventory, and item controls in Moves, with purchases in Shop.
 
 - [x] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
 - [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.

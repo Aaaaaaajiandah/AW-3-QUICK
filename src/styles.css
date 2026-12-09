@@ -37,16 +37,11 @@ svg { display: block; }
 .primary-nav button { position: relative; min-width: 73px; min-height: 44px; border: 0; background: none; color: var(--color-muted); padding-inline: 12px; font-size: .9rem; }
 .primary-nav button:hover, .primary-nav button[aria-current] { color: var(--color-ink); }
 .primary-nav button[aria-current]::after { content: ''; position: absolute; bottom: -1px; height: 2px; inset-inline: 14px; background: var(--color-accent); }
-.masthead-status { display: flex; align-items: center; justify-self: end; gap: 12px; }
 
 .screen-header { display: flex; align-items: end; justify-content: space-between; gap: 20px; margin-block: 32px 24px; }
 .screen-header h1, .loading-state h1 { color: var(--color-ink); font: 500 3.05rem/.99 var(--font-title); }
 .screen-header p, .loading-state p { margin-top: 12px; color: var(--color-muted); font-size: .95rem; }
 .loading-state { padding-block: 48px; }
-.round-control { display: flex; align-items: center; gap: 8px; }
-.practice-toolbar, .practice-maps { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.practice-maps a[aria-current='page'] { border-color: var(--color-accent); }
-.round-state { display: inline-flex; align-items: center; min-height: 36px; padding: 8px 12px; border: 1px solid var(--color-line); border-radius: var(--radius-control); color: var(--color-muted); font-size: .85rem; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .game-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 325px); gap: var(--gap); align-items: stretch; }
 .map-panel, .country-panel, .summary, .shop-content, .activity-content > section, .round-inventory, .treasury-ledger, .empty-screen { border: 1px solid var(--color-line); border-radius: var(--radius); background: var(--color-panel); }
@@ -222,14 +217,12 @@ svg { display: block; }
 .treasury-ledger th:not(:first-child), .treasury-ledger td:not(:first-child) { text-align: right; padding-left: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .shop-content, .activity-content > section, .empty-screen { padding: 20px; }
-.shop-mode { display: flex; gap: 8px; }
-.shop-mode [aria-pressed='true'] { border-color: var(--color-accent); color: var(--color-ink); }
 .shop-checkout-header, .admin-panel-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .shop-checkout-header strong { color: var(--color-muted); font-size: .9rem; font-variant-numeric: tabular-nums; }
 .shop-checkout-forms { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; margin-top: 16px; }
 .shop-checkout-forms > section { padding: 14px; border: 1px solid var(--color-line); border-radius: var(--radius-control); }
 .shop-checkout-forms h3 { font-size: .95rem; font-weight: 650; }
-#multiplayer-shop-access { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.round-access { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
 .shop-section + .shop-section { margin-top: 28px; }
 .shop-section > h2 { margin-bottom: 12px; font-size: 1.1rem; }
 .shop-start { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; color: var(--color-muted); }
@@ -362,6 +355,7 @@ svg { display: block; }
 .round-admin-card summary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
 .round-admin-card details ul { margin-bottom: 0; padding-inline-start: 20px; }
 .admin-panel-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; margin-top: 14px; }
+.admin-start-hint { flex-basis: 100%; }
 .admin-clock-controls { display: flex; align-items: end; flex-wrap: wrap; gap: 12px; flex: 1; }
 .admin-clock-controls form { flex: 1; }
 .admin-clock-controls form p { flex-basis: 100%; }
@@ -388,8 +382,12 @@ svg { display: block; }
 .compact-form { margin-block: 12px 0; gap: 8px; }
 .compact-form + .compact-form { padding-top: 12px; border-top: 1px solid var(--color-line-soft); }
 .compact-form select { min-height: 40px; padding-block: 4px; }
-.shared-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.summary.shared-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .shared-summary .summary-stat:last-child { border-right: 0; }
+.moves-order-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); margin-top: 16px; }
+.moves-order-grid .fleet-panel { margin-top: 0; padding-top: 0; border-top: 0; }
+.moves-order-grid h3 { font-size: 1rem; font-weight: 650; }
+#round-moves > div > .round-admin-card { margin-bottom: 24px; }
 
 @media (max-width: 960px) {
   .map-stage { min-height: 420px; }
@@ -404,13 +402,17 @@ svg { display: block; }
   .country-browser { border-top: 0; border-left: 1px solid var(--color-line-soft); }
   .summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .summary-stat:nth-child(3) { border-right: 0; }
+  .summary.shared-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .shared-summary .summary-stat:nth-child(2) { border-right: 0; }
+  .shared-summary .summary-stat:nth-child(n+3) { border-top: 1px solid var(--color-line-soft); }
+  .shared-summary .summary-stat:nth-child(3) { border-right: 1px solid var(--color-line-soft); }
   .summary-message { grid-column: 1 / -1; border-top: 1px solid var(--color-line-soft); }
   .lobby-map-stage { min-height: 0; }
 }
 
 @media (max-width: 480px) {
   .masthead { grid-template-columns: 1fr auto; min-height: 0; }
-  .brand, .masthead-status { margin-block: 8px; }
+  .brand { margin-block: 8px; }
   .primary-nav { grid-row: 2; grid-column: 1 / -1; gap: 0; overflow-x: auto; }
   .primary-nav button { flex: 1 0 auto; min-width: 0; padding-inline: 8px; font-size: .82rem; }
   .primary-nav button[aria-current]::after { bottom: 0; }
@@ -426,6 +428,7 @@ svg { display: block; }
   .summary-stat div span { font-size: .71rem; }
   .shop-item { grid-template-columns: 35px minmax(0, 1fr); }
   .shop-buy { grid-column: 2; justify-content: space-between; }
+  .moves-order-grid { grid-template-columns: minmax(0, 1fr); }
   .account-card { padding: 16px; }
   .account-name-fields { grid-template-columns: minmax(0, 1fr); }
 }

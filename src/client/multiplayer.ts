@@ -11,6 +11,7 @@ type AccountResponse = { account: AccountSession | null; localAdminAvailable: bo
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
 type LinkResponse = { delivery: 'email' | 'development' };
 type PendingLink = RequestForm & LinkResponse;
+export type GameScreen = 'map' | 'moves' | 'shop';
 
 async function api<T>(route: string, body?: Record<string, string | null>, retry = false): Promise<T> {
   const request = () => fetch(`/api/${route}`, body === undefined ? {} : {
@@ -40,12 +41,14 @@ const accessActions: Record<AdminAction | 'owner', string> = {
 };
 const freshLinkButton = '<button class="button secondary" type="button" data-account="fresh-link">Get fresh sign-in link</button>';
 
-export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verification: string | null,
-  gallery: ReturnType<typeof createSceneGallery>, navigate: (view: 'multiplayer' | 'shop') => void) {
-  let view: 'multiplayer' | 'shop' | null = null;
+export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HTMLElement, resultScene: HTMLElement,
+  verification: string | null, gallery: ReturnType<typeof createSceneGallery>, navigate: (view: GameScreen) => void) {
+  let view: GameScreen | null = null;
+  const movesAccess = moves.querySelector<HTMLElement>('#moves-access')!;
+  const roundMoves = moves.querySelector<HTMLElement>('#round-moves')!;
+  const sceneHistory = moves.querySelector<HTMLDetailsElement>('[data-scene-history]')!;
   const shopAccess = shop.querySelector<HTMLElement>('#multiplayer-shop-access')!;
   const shopContent = shop.querySelector<HTMLElement>('#multiplayer-shop-content')!;
-  let initialized = false;
   let ready = false;
   let busy = false;
   let signup = true;
@@ -62,7 +65,6 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
   let boardMap: MapId | null = null;
   let picker: ReturnType<typeof mountLobbyPicker> | null = null;
   let pickerKey = '';
-  let tickTimer: ReturnType<typeof setInterval> | null = null;
   let receivedAt = 0;
   let adminKey = '';
   let introPlayer: ReturnType<typeof mountScene> | null = null;
@@ -73,25 +75,31 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     status = text;
     const output = root.querySelector<HTMLElement>('.account-feedback');
     if (output) output.textContent = text;
+    moves.querySelector('.account-feedback')!.textContent = text;
     shop.querySelector('.account-feedback')!.textContent = text;
   }
 
-  function updateShopAccess() {
+  function updateScreenAccess() {
     const phase = lobby?.round.phase;
-    const detail = !ready ? 'Checking your session…'
-      : !account ? 'Sign in to buy items for a multiplayer round.'
-      : waiting ? 'Return to Multiplayer to finish signing in.'
+    const accessDetail = !ready ? 'Checking your session…'
+      : !account ? 'Sign in on Map to join a round.'
+      : waiting ? 'Return to Map to finish signing in.'
       : account.intro === 'pending' ? 'Finish or skip the intro to join a round.'
-      : !phase || phase === 'lobby' ? 'Reserve a country in Multiplayer. Purchases open when the round starts.'
-      : phase === 'ended' ? 'This round has ended. Purchases reopen in the next running round.'
-      : !lobby?.round.match ? 'You are observing this round. Reserve a country in the next lobby to buy items.'
-      : phase === 'paused' ? 'This round is paused. Purchases reopen when play resumes.' : '';
-    shopAccess.hidden = !detail;
-    if (shopAccess.dataset.detail !== detail) {
-      shopAccess.dataset.detail = detail;
-      shopAccess.innerHTML = detail ? `<p class="account-detail">${detail}</p><button class="button secondary" type="button" data-screen="multiplayer">${!account && ready ? 'Sign in to multiplayer' : 'View multiplayer'}</button>` : '';
+      : !phase || phase === 'lobby' ? 'Reserve a country on Map and wait for the round to start.'
+      : !lobby?.round.match ? 'You are observing this round. Reserve a country in the next lobby to play.'
+      : '';
+    const shopDetail = accessDetail || (phase === 'ended' ? 'Purchases reopen in the next running round.'
+      : phase === 'paused' ? 'Purchases reopen when play resumes.' : '');
+    for (const [panel, detail] of [[movesAccess, accessDetail], [shopAccess, shopDetail]] as const) {
+      panel.hidden = !detail;
+      if (panel.dataset.detail !== detail) {
+        panel.dataset.detail = detail;
+        panel.innerHTML = detail ? `<p class="account-detail">${detail}</p><button class="button secondary" type="button" data-screen="map">${!account && ready ? 'Sign in on Map' : 'Open Map'}</button>` : '';
+      }
     }
-    shopContent.hidden = !lobby?.round.match || phase === 'ended' || Boolean(waiting);
+    roundMoves.hidden = Boolean(accessDetail);
+    shopContent.hidden = roundMoves.hidden || phase === 'ended';
+    sceneHistory.hidden = roundMoves.hidden || !lobby?.round.scenes?.length;
   }
 
   function authView() {
@@ -99,7 +107,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
       <label>Real name<input name="realName" autocomplete="name" required maxlength="160"></label>
       <label>Display name<input name="displayName" autocomplete="nickname" required maxlength="160"></label>
     </div><p class="account-detail">Other players see your display name in the lobby.</p>` : '';
-    return `${title('Multiplayer', localAdminAvailable ? 'Sign in to the shared lobby.' : 'Use a verified school account to enter the shared lobby.')}
+    return `${title('Map', localAdminAvailable ? 'Sign in to the shared lobby.' : 'Use a verified school account to enter the shared lobby.')}
       ${localAdminAvailable ? `<div class="account-card local-admin-card"><h2>Local admin sign-in</h2>${localAdminForm(false)}</div>` : ''}
       <div class="account-card"><h2>${signup ? 'Create your account' : 'Sign in'}</h2>
       <form class="account-form" data-form="${signup ? 'signup' : 'signin'}">${fields}${emailField('School email')}
@@ -148,16 +156,14 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
   }
 
   function lobbyView() {
-    return `${title('Multiplayer lobby', 'Choose a starting country and play a shared round.')}
+    return `${title('Map', 'Choose a starting country and play a shared round.')}
       <div class="round-toolbar" id="round-toolbar" hidden><div><strong id="round-phase"></strong><span id="round-clock"></span></div>
         <div class="account-actions"><button class="button secondary" type="button" data-account="settings">Account settings</button>
         <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>
       <div id="round-admin"></div>
       <div id="admin-invite" hidden></div>
       <div id="lobby-open"><p class="account-detail">Loading available countries…</p></div>
-      <div id="round-standings" hidden></div><div id="round-board" hidden></div>
-      <details class="round-inventory" data-scene-history hidden><summary>Round cutscenes</summary><div class="round-inventory-content"></div></details>
-      <div class="live-cinema" data-result-scene hidden></div>`;
+      <div id="round-standings" hidden></div><div id="round-board" hidden></div>`;
   }
 
   function adminView(access: AdminAccess) {
@@ -213,7 +219,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     heading.textContent = `${mapNames[round.map]} ${round.phase === 'lobby' ? 'lobby' : 'round'}`;
     root.querySelector('.screen-header p')!.textContent = round.phase === 'lobby' ? 'Choose a starting country and reserve a seat.'
       : round.phase === 'ended' ? 'Review the final standings and board.'
-        : round.match ? 'Inspect your territory and queue orders.' : 'Follow the shared round as an observer.';
+        : round.match ? 'Inspect territory and stationed forces.' : 'Follow the shared round as an observer.';
     root.querySelector('#round-phase')!.textContent = `Round ${round.id} · ${phaseNames[round.phase]}`;
     updateClock();
 
@@ -230,7 +236,8 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
           <label>Map<select name="map">${Object.entries(mapNames).map(([id, label]) => `<option value="${id}" ${id === round.map ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
           <button class="button secondary" type="submit">Set map</button></form><form class="round-start" data-form="round-start">
           <label>Active game days<input type="number" name="durationDays" min="1" max="365" value="${round.durationDays}" required></label>
-          <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>`
+          <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>
+          ${lobby.reservations.length ? '' : '<p class="account-detail admin-start-hint">Reserve a country on the lobby map to enable Start round.</p>'}`
           : round.phase === 'ended' ? button('new', 'Open next lobby')
             : `<div class="admin-clock-controls"><form class="round-start" data-form="round-skip">
                 <label for="skip-days">Days to skip<input id="skip-days" type="number" name="days" min="1" max="${remaining}" step="1" value="${Math.max(1, days)}" required></label>
@@ -252,10 +259,8 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     const open = root.querySelector<HTMLElement>('#lobby-open')!;
     const game = root.querySelector<HTMLElement>('#round-board')!;
     const results = root.querySelector<HTMLElement>('#round-standings')!;
-    const sceneHistory = root.querySelector<HTMLDetailsElement>('[data-scene-history]')!;
     const scenes = round.scenes ?? [];
     const sceneKey = `${round.id}:${scenes.map(cue => cue.id).join(',')}`;
-    sceneHistory.hidden = scenes.length === 0;
     if (sceneHistory.dataset.key !== sceneKey) {
       sceneHistory.dataset.key = sceneKey;
       sceneHistory.querySelector('.round-inventory-content')!.innerHTML = scenes.slice().reverse().map(cue =>
@@ -278,10 +283,14 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
       picker?.update(lobby);
     } else {
       if (!board || boardMap !== round.map) {
-        board = mountRoundBoard(game, shopContent, round.map, aimCommand, item => {
+        const mapBoard = document.createElement('div');
+        const moveBoard = document.createElement('div');
+        game.replaceChildren(mapBoard);
+        roundMoves.replaceChildren(moveBoard);
+        board = mountRoundBoard(mapBoard, moveBoard, shopContent, round.map, aimCommand, item => {
           navigate('shop');
           board?.selectShopItem(item, true);
-        }, () => navigate('multiplayer'));
+        }, navigate);
         boardMap = round.map;
       }
       board.update(round, lobby.yourCountry);
@@ -293,7 +302,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     introPlayer = null;
     closeResultScene();
     let markup: string;
-    if (!ready) markup = `${title('Multiplayer', 'Checking your session…')}`;
+    if (!ready) markup = title('Map', 'Checking your session…');
     else if (waiting) markup = waitingView(waiting);
     else if (!account) markup = authView();
     else if (adminAccess && account.role === 'owner') markup = adminView(adminAccess);
@@ -301,6 +310,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     else if (account.intro === 'pending') markup = introView();
     else markup = lobbyView();
     board = null;
+    roundMoves.replaceChildren();
     shopContent.replaceChildren();
     boardMap = null;
     picker = null;
@@ -308,12 +318,12 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     adminKey = '';
     root.innerHTML = `${markup}<p class="account-feedback" role="status"></p>`;
     root.querySelector('#round-admin')?.after(root.querySelector('.account-feedback')!);
-    if (view === 'multiplayer') showIntro();
+    if (view === 'map') showIntro();
     alert(status);
     updateRound();
     updateInvite();
-    updateShopAccess();
-    if (focus && view === 'multiplayer') root.querySelector('h1')?.focus({ preventScroll: true });
+    updateScreenAccess();
+    if (focus && view === 'map') root.querySelector('h1')?.focus({ preventScroll: true });
   }
 
   function showIntro() {
@@ -331,21 +341,17 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
   function closeResultScene() {
     resultPlayer?.dispose();
     resultPlayer = null;
-    const slot = root.querySelector<HTMLElement>('[data-result-scene]');
-    if (slot) {
-      slot.hidden = true;
-      slot.replaceChildren();
-    }
+    resultScene.hidden = true;
+    resultScene.replaceChildren();
   }
 
   function showResultScene() {
-    const slot = root.querySelector<HTMLElement>('[data-result-scene]');
-    if (!slot || view !== 'multiplayer' || resultPlayer || lobby?.round.orbital.warnings.some(warning => warning.eligible)) return;
+    if (resultPlayer || lobby?.round.orbital.warnings.some(warning => warning.eligible)) return;
     const cue = pendingScenes.shift();
     if (!cue) return;
     const finish = () => { closeResultScene(); showResultScene(); };
-    slot.hidden = false;
-    resultPlayer = mountScene(slot, cue, { compact: true, skip: finish, onEnd: finish });
+    resultScene.hidden = false;
+    resultPlayer = mountScene(resultScene, cue, { compact: true, skip: finish, onEnd: finish });
   }
 
   function disconnect() {
@@ -367,7 +373,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     lobby = next;
     receivedAt = performance.now();
     updateRound();
-    updateShopAccess();
+    updateScreenAccess();
     if (lobby.round.orbital.warnings.some(warning => warning.eligible)) {
       closeResultScene();
       gallery.dismiss();
@@ -425,7 +431,7 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
       }
     }
     ready = true;
-    render(view === 'multiplayer');
+    render(view === 'map');
     connect();
   }
 
@@ -599,9 +605,10 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
     else if (route === 'signup' || route === 'signin' || route === 'email') void run(button, () => sendLink({ route, fields }));
   }
   root.addEventListener('submit', submit);
+  moves.addEventListener('submit', submit);
   shop.addEventListener('submit', submit);
 
-  root.addEventListener('click', event => {
+  function handleClick(event: MouseEvent) {
     const replay = (event.target as Element).closest<HTMLButtonElement>('[data-scene-replay]');
     if (replay) {
       const cue = lobby?.round.scenes.find(scene => scene.id === replay.dataset.sceneReplay);
@@ -676,45 +683,39 @@ export function mountMultiplayer(root: HTMLElement, shop: HTMLElement, verificat
         void run(button, () => reserve(null));
         break;
     }
-  });
+  }
+  root.addEventListener('click', handleClick);
+  moves.addEventListener('click', handleClick);
 
   return {
     selectShopItem(item: string) {
       if (shopContent.hidden || !board?.selectShopItem(item)) shopAccess.querySelector('button')?.focus();
     },
-    setView(next: typeof view) {
+    setView(next: GameScreen) {
       if (view === next) return;
+      const previous = view;
       view = next;
-      if (view !== 'multiplayer') {
+      if (previous === 'map') {
         introPlayer?.dispose();
         introPlayer = null;
-        closeResultScene();
+        board?.leaveMap();
       }
-      if (!view) {
-        disconnect();
-        if (tickTimer) clearInterval(tickTimer);
-        tickTimer = null;
-        return;
-      }
-      if (!tickTimer) tickTimer = setInterval(updateClock, 1_000);
-      if (!initialized) {
-        initialized = true;
+      if (!previous) {
+        setInterval(updateClock, 1_000);
         render();
         void loadAccount();
-      } else {
-        if (view === 'shop' && (settings || adminAccess)) {
-          settings = false;
-          adminAccess = null;
-          render();
-        }
-        if (view === 'multiplayer') {
-          showIntro();
-          showResultScene();
-        }
-        updateRound();
-        updateShopAccess();
-        connect();
+        return;
       }
+      if (view !== 'map' && (settings || adminAccess)) {
+        settings = false;
+        adminAccess = null;
+        render();
+      }
+      if (view === 'map') showIntro();
+      showResultScene();
+      updateRound();
+      updateScreenAccess();
+      connect();
     },
   };
 }

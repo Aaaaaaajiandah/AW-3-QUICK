@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#0d131a">
-    <meta name="description" content="Choose a starting country and play the AW3 strategy prototype.">
+    <meta name="description" content="Choose a starting country and play a shared AW3 strategy round.">
     <title>AW3 (Asian War 3)</title>
     <link rel="stylesheet" href="./src/tokens.css">
     <link rel="stylesheet" href="./src/styles.css">
@@ -19,14 +19,10 @@
         </a>
         <nav class="primary-nav" aria-label="Game screens">
           <button type="button" data-screen="map" aria-current="page">Map</button>
-          <button type="button" data-screen="multiplayer">Multiplayer</button>
+          <button type="button" data-screen="moves">Moves</button>
           <button type="button" data-screen="shop">Shop</button>
-          <button type="button" data-screen="activity">Activity</button>
           <button type="button" data-preview-scenes>Cutscenes</button>
         </nav>
-        <div class="masthead-status">
-          <button class="icon-button" type="button" id="reset" title="Reset playtest" aria-label="Reset playtest" hidden></button>
-        </div>
       </header>
 
       <main id="game" aria-busy="true">
@@ -35,75 +31,22 @@
           <p>Loading the game…</p>
           <noscript><p>Enable JavaScript to play AW3.</p></noscript>
         </section>
-        <section id="map-screen" hidden>
-          <div class="screen-header">
-            <div><h1 id="map-title">World</h1><p id="map-subtitle">Choose a starting country to establish your command.</p></div>
-            <div class="practice-toolbar">
-              <nav class="practice-maps" aria-label="Practice map">
-                <a class="button secondary" data-practice-map="world" href="?map=world">World</a>
-                <a class="button secondary" data-practice-map="asia-pacific" href="?map=asia-pacific">Asia Pacific</a>
-              </nav>
-              <div class="round-control" id="round-control"></div>
-            </div>
-          </div>
-          <div class="game-layout">
-            <section class="map-panel" id="practice-board" aria-label="World game map">
-              <div class="map-stage" id="map-stage">
-                <svg id="map" class="game-map" viewBox="0 0 960 600" aria-label="Interactive country map"></svg>
-                <div class="map-tools" aria-label="Map view controls">
-                  <button class="icon-button" type="button" id="zoom-in" aria-label="Zoom into selected country" title="Zoom into selection"></button>
-                  <button class="icon-button" type="button" id="zoom-out" aria-label="Zoom out to whole map" title="Zoom out to whole map"></button>
-                </div>
-                <div id="map-note" class="map-note" hidden></div>
-                <span class="map-credit">Made with Natural Earth</span>
-              </div>
-              <div class="map-legend" aria-label="Map legend">
-                <span><i class="legend-neutral" aria-hidden="true"></i>Available</span>
-                <span><i class="legend-owned" aria-hidden="true"></i>Your territory</span>
-                <span><i class="legend-selected" aria-hidden="true"></i>Selection</span>
-                <span><i class="legend-route" aria-hidden="true"></i>Route</span>
-                <span id="practice-disputed" hidden><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>
-              </div>
-            </section>
-            <aside class="country-panel" aria-label="Country controls">
-              <div class="territory-content" id="territory-content"></div>
-              <div class="country-browser">
-                <label for="country-search">Find a country</label>
-                <div class="search-field"><span id="search-icon" aria-hidden="true"></span><input id="country-search" type="search" placeholder="Search countries" autocomplete="off" spellcheck="false"></div>
-                <div class="country-list" id="country-list" aria-label="Countries"></div>
-                <div class="country-pages" id="country-pages" hidden>
-                  <span id="country-result-count" aria-live="polite"></span>
-                  <button class="icon-button" type="button" id="country-previous" aria-label="Previous countries"></button>
-                  <button class="icon-button" type="button" id="country-next" aria-label="Next countries"></button>
-                </div>
-              </div>
-            </aside>
-          </div>
-          <section class="summary" aria-label="Match overview">
-            <div class="summary-stat"><span id="treasury-icon" aria-hidden="true"></span><div><span>Treasury</span><strong id="treasury-value">$5B</strong></div></div>
-            <div class="summary-stat"><span id="income-icon" aria-hidden="true"></span><div><span>Daily income</span><strong id="income-value">$500M</strong></div></div>
-            <div class="summary-stat"><span id="orders-icon" aria-hidden="true"></span><div><span>Orders queued</span><strong id="orders-value">0</strong></div></div>
-            <div class="summary-message" id="summary-message"></div>
-          </section>
+        <section id="map-screen" hidden></section>
+        <section id="moves-screen" hidden>
+          <div class="screen-header"><div><h1 tabindex="-1">Moves</h1></div></div>
+          <div id="moves-access" class="round-admin-card round-access"></div>
+          <p class="account-feedback" role="status"></p>
+          <div id="round-moves" hidden></div>
+          <details class="round-inventory" data-scene-history hidden><summary>Round cutscenes</summary><div class="round-inventory-content"></div></details>
         </section>
         <section id="shop-screen" hidden>
-          <div class="screen-header"><div><h1>Shop</h1></div>
-            <div class="shop-mode" role="group" aria-label="Shop mode">
-              <button class="button secondary" type="button" data-shop-mode="practice" aria-pressed="true">Practice</button>
-              <button class="button secondary" type="button" data-shop-mode="multiplayer" aria-pressed="false">Multiplayer</button>
-            </div>
-          </div>
-          <div id="practice-shop"></div>
-          <div id="multiplayer-shop" hidden>
-            <div id="multiplayer-shop-access" class="round-admin-card"></div>
-            <div id="multiplayer-shop-content"></div>
-            <p class="account-feedback" role="status"></p>
-            <div class="shop-content" id="multiplayer-catalog"></div>
-          </div>
+          <div class="screen-header"><div><h1 tabindex="-1">Shop</h1></div></div>
+          <div id="multiplayer-shop-access" class="round-admin-card round-access"></div>
+          <p class="account-feedback" role="status"></p>
+          <div id="multiplayer-shop-content" hidden></div>
+          <div class="shop-content" id="multiplayer-catalog"></div>
         </section>
-        <section id="activity-screen" hidden></section>
-        <section id="multiplayer-screen" hidden></section>
-        <p id="feedback" class="sr-only" role="status"></p>
+        <div class="live-cinema" data-result-scene hidden></div>
       </main>
     </div>
     <script type="module" src="./src/main.js"></script>

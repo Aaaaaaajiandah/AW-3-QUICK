@@ -1,8 +1,8 @@
 # AW3 / Asian War 3
 
-AW3 has a practice game and shared multiplayer on the 200-entry World board or the 19-country Asia Pacific board. The main **Map** tab opens the World globe. Use the map buttons to switch between separate practice saves. Practice uses a manual **Advance day** control. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
+AW3 runs shared rounds on the 200-entry World globe or the 19-country Asia Pacific board. Open **Map** to join a lobby, view territory and stationed forces, or manage the round as an admin. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
 
-The main **Shop** tab lists every item. Solo practice purchases are available for Soldiers, Tanks, Artillery, and Industrial Complexes. Select **Find in multiplayer** on an item to open its purchase controls once you join a running round. The controls show the price and any placement requirements. Items labeled **Coming in a later update** are catalog previews.
+**Moves** holds army and fleet orders, inventory, targeting controls, the order queue, and recent activity. **Shop** lists every item and opens purchases once you join a running round. When an action uses the map, choose a highlighted country to set its destination or target.
 
 ## Run the playtest
 
@@ -15,11 +15,11 @@ npm run dev
 
 Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser files and launches the Scala server. Restart it after changing source files. With the browser already built, `cd backend` and `sbt run` also start the server.
 
-When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin sign-in** under **Multiplayer** on `127.0.0.1`. The username is `admin`, and the ignored file holds a salted password verifier. To remove local admin access, remove that file and restart the dev server. Hosted mode uses verified school accounts.
+When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin sign-in** under **Map** on `127.0.0.1`. The username is `admin`, and the ignored file holds a salted password verifier. To remove local admin access, remove that file and restart the dev server. Hosted mode uses verified school accounts.
 
 ## Try a shared round
 
-1. Click **Multiplayer** and create an account with a fictional test identity, such as `pilot@bsd48.org`.
+1. Open **Map** and create an account with a fictional test identity, such as `pilot@bsd48.org`.
 2. Read the verification link from the development inbox. Open it in the same browser that requested it.
 
    ```sh
@@ -27,8 +27,8 @@ When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin 
    ```
 
 3. Finish or skip the briefing, then reserve a country. Click the map or use the search and country picker. Try **Holy See** to find Vatican City or zoom into the selected country. A separate browser profile and test address can join as a second player.
-4. Start the round from **Multiplayer → Round administration**. Open **Shop → Multiplayer** to buy items and choose where to deploy them. Fighter Jets and AC-130s deploy at airfields in starting countries. Use the round map to issue **Move**, **Attack**, **Defend**, or **Support** orders. Orders resolve at the day boundary before income is paid.
-5. Buy Destroyers, Submarines, or a Battleship in an owned port. Inspect a coastal country to see its sea zone, available ships and visible contacts. Fleets can sail to neighboring sea zones, engage local contacts, and support coastal attacks with a Battleship.
+4. Start the round from **Map → Round administration**. Open **Shop** to buy items and choose where to deploy them. Fighter Jets and AC-130s deploy at airfields in starting countries. Use **Moves** to queue **Move**, **Attack**, **Defend**, or **Support** orders. Orders resolve at the day boundary before income is paid.
+5. Buy Destroyers, Submarines, or a Battleship in an owned port. Select a coastal country in **Moves** to see its sea zone, available ships, and visible contacts. Fleets can sail to neighboring sea zones, engage local contacts, and support coastal attacks with a Battleship.
 6. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
 7. Open **Inventory** to buy **Another nuke** for $50B and review an order against an intact rival country. A successful strike consumes the item at the next day boundary. The country becomes ruined, loses its stationed units and structures, and stops paying income. The **Your countries** picker tracks the remaining countries you hold.
 

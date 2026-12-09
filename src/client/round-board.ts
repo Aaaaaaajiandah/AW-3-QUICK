@@ -28,8 +28,9 @@ const countryPlacements = new Set<RichItemId>(['hyperloop', 'shelter', 'railgun'
 type AimMode = { action: string; cannon?: string; salvo?: string; first?: CountryId };
 type AimChoices = { form: HTMLFormElement; targets: Map<CountryId, string>; field?: HTMLSelectElement };
 
-export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId, onFire: (fields: Record<string, string>) => Promise<void>,
-  openShop: (item: string) => void, showBoard: () => void) {
+export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTMLElement, map: MapId,
+  onFire: (fields: Record<string, string>) => Promise<void>, openShop: (item: string) => void,
+  navigate: (screen: 'map' | 'moves') => void) {
   let selection: CountryId | null = null;
   let richPlacement: CountryId | null = null;
   let round: RoundView | null = null;
@@ -41,7 +42,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   let aiming: AimMode | null = null;
   let firing = false;
 
-  root.innerHTML = `<section class="orbital-warnings" aria-label="Orbital warnings"><p class="sr-only" role="status"></p><div></div></section><div class="game-layout shared-layout">
+  const countryOptions = mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
+  root.innerHTML = `<div class="game-layout shared-layout">
     <section class="map-panel" aria-label="Shared round map">
       <div class="map-aim-toolbar" hidden><p role="status"></p><button class="button secondary" type="button" data-cancel-aim>Cancel aim</button></div>
       <section class="map-strike-timers" aria-label="Strike countdowns" hidden></section>
@@ -60,14 +62,23 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     </section>
     <aside class="country-panel" aria-label="Shared country controls"><div class="territory-content">
       <div class="country-lookup">${map === 'world' ? '<label>Find a country<input type="search" placeholder="Name, code, or region" autocomplete="off"></label>' : ''}
-      <label class="shared-selector">Inspect country<select>${mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${label}</option>`).join('')}</select></label>
+      <label class="shared-selector">Inspect country<select>${countryOptions}</select></label>
       <label class="owned-picker" hidden>Your countries<select></select></label></div>
       <div class="shared-country"></div>
-      <section class="fleet-panel" aria-label="Naval zone" hidden></section>
-      <details class="fleet-panel railgun-panel" hidden></details>
     </div></aside></div>
-    <div class="summary shared-summary" aria-label="Shared match overview"></div>
-    <details class="round-inventory" data-normal-inventory hidden>
+    <div class="summary shared-summary" aria-label="Shared match overview"></div>`;
+
+  moves.innerHTML = `<section class="orbital-warnings" aria-label="Orbital warnings"><p class="sr-only" role="status"></p><div></div></section>
+    <section class="round-admin-card">
+      <div class="admin-panel-header"><h2>Country orders</h2>
+        <label class="shared-selector">Country or sea zone<select data-move-origin>${countryOptions}</select></label></div>
+      <div class="moves-order-grid">
+        <div data-ground-orders></div>
+        <section class="fleet-panel" aria-label="Naval zone" hidden></section>
+      </div>
+      <details class="fleet-panel railgun-panel" hidden></details>
+    </section>
+    <details class="round-inventory" data-normal-inventory open hidden>
       <summary>Inventory</summary>
       <div class="round-inventory-content"></div>
     </details>
@@ -108,20 +119,22 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   const ownedPicker = root.querySelector<HTMLSelectElement>('.owned-picker select')!;
   const search = root.querySelector<HTMLInputElement>('.country-lookup input');
   const panel = root.querySelector<HTMLElement>('.shared-country')!;
-  const fleet = mountFleetPanel(root.querySelector<HTMLElement>('.fleet-panel[aria-label="Naval zone"]')!, map);
-  const railgun = mountRailgunPanel(root.querySelector<HTMLDetailsElement>('.railgun-panel')!, map, mapSelection);
-  const inventory = root.querySelector<HTMLDetailsElement>('[data-normal-inventory]')!;
+  const moveOrigin = moves.querySelector<HTMLSelectElement>('[data-move-origin]')!;
+  const groundOrders = moves.querySelector<HTMLElement>('[data-ground-orders]')!;
+  const fleet = mountFleetPanel(moves.querySelector<HTMLElement>('.fleet-panel[aria-label="Naval zone"]')!, map);
+  const railgun = mountRailgunPanel(moves.querySelector<HTMLDetailsElement>('.railgun-panel')!, map, mapSelection);
+  const inventory = moves.querySelector<HTMLDetailsElement>('[data-normal-inventory]')!;
   const inventoryContent = inventory.querySelector<HTMLElement>('.round-inventory-content')!;
   const normalContent = shop.querySelector<HTMLElement>('[data-normal-shop]')!;
   const richContent = shop.querySelector<HTMLElement>('[data-rich-shop]')!;
-  const icbmInventory = root.querySelector<HTMLDetailsElement>('[data-icbm-inventory]')!;
+  const icbmInventory = moves.querySelector<HTMLDetailsElement>('[data-icbm-inventory]')!;
   const icbmContent = icbmInventory.querySelector<HTMLElement>('.round-inventory-content')!;
-  const orbital = mountOrbitalPanel(root.querySelector<HTMLElement>('.orbital-warnings')!,
-    root.querySelector<HTMLDetailsElement>('[data-orbital-console]')!);
-  const commander = mountCommanderPanel(root.querySelector<HTMLDetailsElement>('[data-commander]')!);
-  const recovery = root.querySelector<HTMLDetailsElement>('[data-recovery]')!;
+  const orbital = mountOrbitalPanel(moves.querySelector<HTMLElement>('.orbital-warnings')!,
+    moves.querySelector<HTMLDetailsElement>('[data-orbital-console]')!);
+  const commander = mountCommanderPanel(moves.querySelector<HTMLDetailsElement>('[data-commander]')!);
+  const recovery = moves.querySelector<HTMLDetailsElement>('[data-recovery]')!;
   const recoveryContent = recovery.querySelector<HTMLElement>('.round-inventory-content')!;
-  const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
+  const ledger = moves.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
   const transactions = ledger.querySelector<HTMLTableSectionElement>('tbody')!;
   const incomeCalculation = ledger.querySelector<HTMLElement>('[data-income-calculation]')!;
   const aimToolbar = root.querySelector<HTMLElement>('.map-aim-toolbar')!;
@@ -131,7 +144,7 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
 
   function mapSelection() {
     if (!round || !selection || !atlas) return;
-    const action = fieldValue('type') as ArmyOrderAction | undefined;
+    const action = aiming?.action === 'ground' ? fieldValue('type') as ArmyOrderAction : undefined;
     const army = fieldValue('army') as RoundArmy | undefined;
     const railgunTargets = aiming?.action === 'railgun' ? railgun.destinations() : undefined;
     const targets = railgunTargets ?? (action ? new Set(legalTargets(selection, action, army).map(link => link.id)) : undefined);
@@ -148,7 +161,7 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   }
 
   function fieldValue(field: string) {
-    return panel.querySelector<HTMLSelectElement>(`select[name="${field}"]`)?.value;
+    return groundOrders.querySelector<HTMLSelectElement>(`select[name="${field}"]`)?.value;
   }
 
   function legalTargets(origin: CountryId, action: ArmyOrderAction, army?: RoundArmy) {
@@ -215,6 +228,9 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     const button = form.querySelector<HTMLButtonElement>('button[type="submit"]')!;
     button.textContent = action === 'attack' ? 'Review occupation' : action === 'raid' ? 'Review attack only' : `Queue ${action}`;
     button.disabled = !army || (!defending && !destination.value);
+    const aim = form.querySelector<HTMLButtonElement>('[data-map-aim]')!;
+    aim.hidden = defending;
+    aim.disabled = !army || !Array.from(destination.options).some(option => option.value && !option.disabled);
     const preview = form.querySelector<HTMLElement>('[data-order-preview]')!;
     const target = destination.value as CountryId | '';
     const terrain = target ? terrainRules[terrainAt(target)] : terrainRules.open;
@@ -279,10 +295,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     updatePurchaseForm(normalContent.querySelector('form')!);
   }
 
-  function drawCountry(preserve: boolean) {
+  function drawCountry() {
     if (!round || !selection) return;
-    fleet.update(round, selection);
-    railgun.update(round, selection);
     const country = mapCountry(map, selection);
     const territory = round.match?.territories[selection];
     const own = territory?.owned ?? false;
@@ -315,9 +329,6 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
       return;
     }
 
-    const selectedArmy = preserve ? fieldValue('army') : undefined;
-    const selectedDestination = preserve ? fieldValue('to') : undefined;
-    const action = preserve ? fieldValue('type') : 'move';
     const { match } = round;
     const open = round.phase === 'running';
     const hasAirfield = round.airfields.includes(country.id);
@@ -338,21 +349,41 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
         ${territory.shelter ? `<div><span>Fallout Shelter</span><strong>${sheltered} / ${shelterRules.capacity} sheltered</strong></div>` : ''}
         ${territory.railgun ? '<div><span>Railgun Turret</span><strong>Installed</strong></div>' : ''}
         ${hasAirfield ? `<div><span>Airfield</span><strong>Active</strong></div>${aircraftFacts}` : ''}</div>
-      ${open ? `<button class="button secondary" type="button" data-round-shop="soldiers">Open shop</button>
-        <form class="account-form compact-form" data-form="round-command" data-order-form>
-          <input type="hidden" name="from" value="${country.id}">
-          <label>Order<select name="type">${Object.entries(actionNames).map(([id, label]) =>
-            `<option value="${id}" ${id === action ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
-          <label>Available unit<select name="army" required></select></label>
-          <label>Destination<select name="to" required></select></label>
-          <p class="account-detail" data-order-preview aria-live="polite"></p>
-          <button class="button secondary" type="submit" disabled>Queue move</button></form>`
-        : `<p class="country-detail">${round.phase === 'paused' ? 'This round is paused.' : 'This round has ended.'}</p>`}`;
-    const order = panel.querySelector<HTMLFormElement>('[data-order-form]');
-    if (order) {
-      loadArmyOptions(order, selectedArmy);
-      updateOrderForm(order, true, selectedDestination);
+      <p class="country-detail">Keep at least one Soldiers army stationed to hold this territory.</p>
+      ${open ? `<div class="account-actions">
+        <button class="button primary" type="button" data-open-moves="orders">Open Moves</button>
+        <button class="button secondary" type="button" data-round-shop="soldiers">Open shop</button></div>` : ''}`;
+  }
+
+  function drawOrders(preserve: boolean) {
+    if (!round || !selection) return;
+    moveOrigin.value = selection;
+    fleet.update(round, selection);
+    railgun.update(round, selection);
+    const heading = '<h3>Army orders</h3>';
+    if (!round.match?.territories[selection]?.owned) {
+      groundOrders.innerHTML = heading + '<p class="account-detail">Select a country you control to issue army orders.</p>';
+      return;
     }
+    if (round.phase !== 'running') {
+      groundOrders.innerHTML = heading + `<p class="account-detail">${round.phase === 'paused' ? 'This round is paused.' : 'This round has ended.'}</p>`;
+      return;
+    }
+    const selectedArmy = preserve ? fieldValue('army') : undefined;
+    const selectedDestination = preserve ? fieldValue('to') : undefined;
+    const action = preserve ? fieldValue('type') : 'move';
+    groundOrders.innerHTML = heading + `<form class="account-form compact-form" data-form="round-command" data-order-form>
+      <input type="hidden" name="from" value="${selection}">
+      <label>Order<select name="type">${Object.entries(actionNames).map(([id, label]) =>
+        `<option value="${id}" ${id === action ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+      <label>Available unit<select name="army" required></select></label>
+      <label>Destination<select name="to" required></select></label>
+      <p class="account-detail" data-order-preview aria-live="polite"></p>
+      <div class="account-actions"><button class="button primary" type="submit" disabled>Queue move</button>
+        <button class="button secondary" type="button" data-map-aim="ground">Choose on map</button></div></form>`;
+    const order = groundOrders.querySelector<HTMLFormElement>('[data-order-form]')!;
+    loadArmyOptions(order, selectedArmy);
+    updateOrderForm(order, true, selectedDestination);
   }
 
   function drawInventory(view: RoundView) {
@@ -545,7 +576,7 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     if (!round) return;
     const { match, phase, treasuryHistory, income } = round;
     const summary = root.querySelector<HTMLElement>('.shared-summary')!;
-    const activity = root.querySelector<HTMLElement>('.shared-activity')!;
+    const activity = moves.querySelector<HTMLElement>('.shared-activity')!;
     summary.hidden = !match;
     ledger.hidden = treasuryHistory.length === 0;
     activity.hidden = !match;
@@ -554,7 +585,9 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     commander.update(round);
     drawRecovery(round);
     if (!match || !income) return;
-    const stats = [['treasury', 'Treasury', money(match.treasury)], ['income', 'Daily income', money(income.payout)], ['orders', 'Orders queued', String(match.orders.length)]] as const;
+    const territoryCount = Object.values(match.territories).filter(territory => territory.owned).length;
+    const stats = [['flag', 'Countries held', String(territoryCount)], ['treasury', 'Treasury', money(match.treasury)],
+      ['income', 'Daily income', money(income.payout)], ['orders', 'Orders queued', String(match.orders.length)]] as const;
     summary.innerHTML = stats.map(([key, label, value]) => `<div class="summary-stat"><span>${icon(key)}</span><div><span>${label}</span><strong>${value}</strong></div></div>`).join('');
     incomeCalculation.hidden = !round.hyperloopEnabled;
     incomeCalculation.textContent = `Daily income ${money(income.base)} × 1.1^${income.activeStations} = ${money(income.payout)} (${income.activeStations} active ${income.activeStations === 1 ? 'station' : 'stations'}).`;
@@ -577,8 +610,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   }
 
   function aimButton(mode: AimMode) {
-    const scope = mode.action === 'place' ? richContent : mode.salvo ? root.querySelector(`[data-salvo="${mode.salvo}"]`) :
-      mode.cannon ? root.querySelector(`[data-cannon="${mode.cannon}"]`) : root;
+    const scope = mode.action === 'place' ? richContent : mode.salvo ? moves.querySelector(`[data-salvo="${mode.salvo}"]`) :
+      mode.cannon ? moves.querySelector(`[data-cannon="${mode.cannon}"]`) : moves;
     return scope?.querySelector<HTMLButtonElement>(`[data-map-aim="${mode.action}"]`) ?? null;
   }
 
@@ -597,7 +630,7 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
       const warning = round.orbital.warnings.find(w => String(w.id) === mode.salvo);
       return warning?.eligible && activeTime <= warning.dueAt ? { form, targets: new Map([[warning.base, warning.base]]) } : null;
     }
-    const fieldName = mode.action === 'nuke' ? 'to' : 'target';
+    const fieldName = mode.action === 'nuke' || mode.action === 'ground' ? 'to' : 'target';
     const field = form.querySelector<HTMLSelectElement>(`[name="${fieldName}"]`);
     if (!field || field.disabled) return null;
     const targets = new Map<CountryId, string>();
@@ -621,7 +654,10 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     if (round && selection) mapSelection();
     if (restoreFocus) {
       if (fromShop) openShop(richContent.querySelector<HTMLSelectElement>('[name="item"]')!.value);
-      else trigger?.focus();
+      else if (trigger) {
+        navigate('moves');
+        trigger.focus();
+      }
     }
   }
 
@@ -636,6 +672,7 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     let instruction = 'No eligible countries for this action.';
     if (choices.targets.size) {
       if (aiming.action === 'place') instruction = 'Choose a highlighted place on the map.';
+      else if (aiming.action === 'ground') instruction = 'Choose a highlighted destination to review the order in Moves.';
       else if (aiming.action === 'orbital-intercept') instruction = `Click the highlighted cannon’s country to intercept for ${money(richCatalog.interceptor.price)}.`;
       else if (aiming.action === 'orbital-salvo') instruction = aiming.first ?
         `${name(aiming.first)} locked. Click a second country to launch both shots.` : 'Click the first of two countries. The second click launches the salvo.';
@@ -681,6 +718,14 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
         if (buy && !buy.disabled) buy.focus();
         return;
       }
+      if (mode.action === 'ground') {
+        cancelAim();
+        choices.field!.value = value;
+        updateOrderForm(choices.form, false);
+        navigate('moves');
+        choices.form.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
+        return;
+      }
       if (mode.action === 'orbital-salvo' && !mode.first) {
         mode.first = id;
         refreshAim();
@@ -696,15 +741,6 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
       void fireAimedOrder(choices.form, id);
       return;
     }
-    const form = panel.querySelector<HTMLFormElement>('[data-order-form]');
-    const action = fieldValue('type');
-    const army = fieldValue('army') as RoundArmy | undefined;
-    if (selection && form && (action === 'attack' || action === 'raid' || action === 'support') && legalTargets(selection, action, army).some(link => link.id === id)) {
-      const destination = form.querySelector<HTMLSelectElement>('[name="to"]')!;
-      destination.value = id;
-      updateOrderForm(form, false);
-      return;
-    }
     choose(id);
   }
 
@@ -718,7 +754,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     }
     select.value = id;
     ownedPicker.value = round?.match?.territories[id]?.owned ? id : '';
-    drawCountry(false);
+    drawCountry();
+    drawOrders(false);
     const richPurchase = richContent.querySelector<HTMLFormElement>('[data-rich-purchase]');
     if (richPurchase) updateRichPurchase(richPurchase);
     mapSelection();
@@ -727,20 +764,13 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   function updateOptions() {
     const options = findCountries(map, search?.value ?? '');
     select.innerHTML = (options.length ? '<option value="" disabled>Select a country</option>' : '<option value="">No countries found</option>')
-      + options.map(({ id, name: label }) => `<option value="${id}">${label}</option>`).join('');
+      + options.map(({ id, name: label }) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
     select.value = selection && options.some(({ id }) => id === selection) ? selection : '';
   }
 
   select.addEventListener('change', () => choose(select.value as CountryId));
   ownedPicker.addEventListener('change', () => choose(ownedPicker.value as CountryId));
-  inventory.addEventListener('change', event => {
-    const field = event.target;
-    if (field instanceof HTMLSelectElement && field.name === 'to' && field.value) choose(field.value as CountryId);
-  });
-  icbmContent.addEventListener('change', event => {
-    const field = event.target;
-    if (field instanceof HTMLSelectElement && field.name === 'target' && field.value) choose(field.value.split('/')[0] as CountryId);
-  });
+  moveOrigin.addEventListener('change', () => choose(moveOrigin.value as CountryId));
   normalContent.addEventListener('change', event => {
     const field = event.target;
     if (field instanceof HTMLSelectElement && field.form) updatePurchaseForm(field.form);
@@ -760,9 +790,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
   recoveryContent.addEventListener('change', event => {
     const field = event.target;
     if (field instanceof HTMLSelectElement && field.name === 'army' && field.form) updateRecoveryCount(field.form);
-    if (field instanceof HTMLSelectElement && field.name === 'country') choose(field.value as CountryId);
   });
-  panel.addEventListener('change', event => {
+  groundOrders.addEventListener('change', event => {
     const field = event.target;
     if (!(field instanceof HTMLSelectElement) || !field.form) return;
     if (!field.form.hasAttribute('data-order-form')) return;
@@ -771,29 +800,34 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     updateOrderForm(field.form, changedOrder, field.name === 'type' ? undefined : fieldValue('to'));
     if (changedOrder) mapSelection();
   });
-  panel.addEventListener('click', event => {
-    const button = (event.target as Element).closest<HTMLElement>('[data-round-shop]');
-    if (button?.dataset.roundShop) openShop(button.dataset.roundShop);
-  });
   richContent.addEventListener('click', event => {
     const trigger = (event.target as Element).closest<HTMLButtonElement>('[data-map-aim], [data-shop-warning]');
     if (!trigger || firing) return;
-    showBoard();
-    if (trigger.hasAttribute('data-shop-warning')) orbital.focusWarning();
+    if (trigger.hasAttribute('data-shop-warning')) {
+      navigate('moves');
+      orbital.focusWarning();
+    }
     else beginAim({ action: 'place' });
   });
   root.addEventListener('click', event => {
-    const button = (event.target as Element).closest<HTMLButtonElement>('[data-map-aim], [data-cancel-aim]');
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-round-shop], [data-open-moves], [data-cancel-aim]');
     if (!button || firing) return;
-    if (!button.dataset.mapAim) {
-      cancelAim(true);
-      return;
-    }
+    if (button.dataset.roundShop) openShop(button.dataset.roundShop);
+    else if (button.dataset.openMoves) {
+      navigate('moves');
+      if (button.dataset.openMoves === 'warning') orbital.focusWarning();
+      else moveOrigin.focus();
+    } else cancelAim(true);
+  });
+  moves.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-map-aim]');
+    if (!button?.dataset.mapAim || firing) return;
     beginAim({ action: button.dataset.mapAim, cannon: button.closest<HTMLElement>('[data-cannon]')?.dataset.cannon,
       salvo: button.closest<HTMLElement>('[data-salvo]')?.dataset.salvo });
   });
 
   function beginAim(mode: AimMode) {
+    navigate('map');
     aiming = mode;
     cancelAimButton.hidden = false;
     cancelAimButton.textContent = 'Cancel aim';
@@ -855,11 +889,15 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
     }
     strikeTimers.hidden = timers.length === 0;
     strikeTimers.innerHTML = timers.map(({ label, dueAt }) =>
-      `<div><strong>${escapeHtml(label)}</strong><span data-impact-at="${dueAt}"></span></div>`).join('');
+      `<div><strong>${escapeHtml(label)}</strong><span data-impact-at="${dueAt}"></span></div>`).join('') +
+      (view.orbital.warnings.length ? '<button class="button secondary" type="button" data-open-moves="warning">View warnings in Moves</button>' : '');
     updateStrikeCountdowns();
   }
 
   return {
+    leaveMap() {
+      if (aiming) cancelAim();
+    },
     selectShopItem(item: string, useMapSelection = false) {
       if (!round?.match) return false;
       if (Object.hasOwn(richCatalog, item)) {
@@ -915,7 +953,8 @@ export function mountRoundBoard(root: HTMLElement, shop: HTMLElement, map: MapId
         `<option value="${id}">${label}</option>`).join('') : '<option value="">No countries held</option>';
       ownedPicker.disabled = held.length === 0;
       ownedPicker.value = next.match?.territories[selection]?.owned ? selection : '';
-      drawCountry(!newRound);
+      drawCountry();
+      drawOrders(!newRound);
       drawActivity();
       shop.firstElementChild!.toggleAttribute('hidden', !next.match);
       if (next.match) {
