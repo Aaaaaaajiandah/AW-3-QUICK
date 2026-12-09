@@ -17,7 +17,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
   private val TokenPattern = "[a-zA-Z0-9_-]{43}".r
   private val RequestPattern = "[a-zA-Z0-9-]{16,64}".r
   private val HostPattern = "(?:127\\.0\\.0\\.1|localhost)(?::[0-9]{1,5})?".r
-  private val RoundActions = Set("map", "start", "pause", "resume", "end", "new")
+  private val RoundActions = Set("map", "start", "pause", "resume", "end", "new", "skip-days")
   private val AdminActions = Set("invite", "cancel", "revoke", "accept")
   private val mime = Map("html" -> "text/html", "css" -> "text/css", "js" -> "text/javascript", "json" -> "application/json")
   private val root = staticRoot.toAbsolutePath.normalize()
@@ -79,6 +79,11 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
 
   private def field(body: Obj, name: String): Value = body.obj.getOrElse(name, Null)
   private def text(body: Obj, name: String): String = field(body, name).strOpt.getOrElse("")
+
+  private def requestId(body: Obj): String =
+    val id = text(body,"requestId")
+    if !RequestPattern.matches(id) then throw RequestError(400, "Invalid request ID.")
+    id
 
   private def country(value: Value): String = value.strOpt.filter(data.countries.contains).getOrElse(
     throw RequestError(400, "Choose a country on the round map."))
@@ -280,16 +285,18 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
             rounds.reserve(account, id, chosen)
           case "/api/round/admin" =>
             val action = text(body,"action")
-            val map = text(body,"map")
             if !RoundActions.contains(action) then throw RequestError(400, "Choose a round control.")
-            if action == "end" && text(body,"confirm") != "end" then throw RequestError(400, "Confirm that you want to end the round.")
-            val duration = if action == "start" then positive(field(body,"durationDays"), "round duration", 365).toInt else 30
-            if action == "map" && !data.maps.contains(map) then throw RequestError(400, "Choose an available map.")
-            rounds.manage(account, id, action, duration, map)
+            if action == "skip-days" then
+              val days = positive(field(body,"days"), "day count", 365).toInt
+              rounds.advanceDays(account, id, days, requestId(body))
+            else
+              val map = text(body,"map")
+              if action == "end" && text(body,"confirm") != "end" then throw RequestError(400, "Confirm that you want to end the round.")
+              val duration = if action == "start" then positive(field(body,"durationDays"), "round duration", 365).toInt else 30
+              if action == "map" && !data.maps.contains(map) then throw RequestError(400, "Choose an available map.")
+              rounds.manage(account, id, action, duration, map)
           case _ =>
-            val requestId = text(body,"requestId")
-            if !RequestPattern.matches(requestId) then throw RequestError(400, "Invalid request ID.")
-            rounds.play(account, id, requestId, roundCommand(body), () => publish(snapshot = true))
+            rounds.play(account, id, requestId(body), roundCommand(body), () => publish(snapshot = true))
         publish(snapshot = true)
         Reply(200, rounds.lobby(account))
       case _ => throw RequestError(404, "Endpoint not found.")

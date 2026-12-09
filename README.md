@@ -27,7 +27,7 @@ When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin 
    ```
 
 3. Finish or skip the briefing, then reserve a country. Click the map or use the search and country picker. Try **Holy See** to find Vatican City or zoom into the selected country. A separate browser profile and test address can join as a second player.
-4. An owner starts the round from **Round controls**. Inspect an owned country to buy Soldiers, Tanks, Artillery, an Industrial Complex, or Triple A guns. Fighter Jets and AC-130s deploy at airfields in starting countries. Choose **Move**, **Attack**, **Defend**, or **Support** based on the unit. Orders resolve at the day boundary before income is paid.
+4. Start the round from **Multiplayer → Round administration**. Open **Shop → Multiplayer** to buy items and choose where to deploy them. Fighter Jets and AC-130s deploy at airfields in starting countries. Use the round map to issue **Move**, **Attack**, **Defend**, or **Support** orders. Orders resolve at the day boundary before income is paid.
 5. Buy Destroyers, Submarines, or a Battleship in an owned port. Inspect a coastal country to see its sea zone, available ships and visible contacts. Fleets can sail to neighboring sea zones, engage local contacts, and support coastal attacks with a Battleship.
 6. Open **Treasury ledger** beneath the match totals to see your last 20 transactions and the balance after each. Each owned country earns $500M per game day and each active Industrial Complex adds $500M.
 7. Open **Inventory** to buy **Another nuke** for $50B and review an order against an intact rival country. A successful strike consumes the item at the next day boundary. The country becomes ruined, loses its stationed units and structures, and stops paying income. The **Your countries** picker tracks the remaining countries you hold.
@@ -64,9 +64,11 @@ npm run dev
 
 The default day is 24 active hours. `AW3_DAY_SECONDS` changes the day length for rounds started on that server. A running or paused round keeps its day length on restart.
 
-New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in **Round controls** before the round starts. Existing reservations are kept if they are available on the new map.
+New multiplayer lobbies use **World**. The owner can select **Asia Pacific** in **Round administration** before the round starts. Existing reservations are kept if they are available on the new map.
 
-Open **Manage admins** from **Round controls** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
+Use **Skip days** in **Round administration** to move the multiplayer clock forward and resolve the skipped days. A paused round stays paused. Skipping through the final day closes the round and requires a recent sign-in.
+
+Open **Manage admins** from **Round administration** to invite a school email. The recipient can accept from the multiplayer lobby after verifying that address. The owner can cancel pending invitations or revoke active admins. An invitation expires after seven days. Changes require a sign-in verified within the last ten minutes and appear in the owner's access history.
 
 The Scala server opens the same `.aw3/playtest.sqlite` database as the original prototype, including accounts, sessions, reservations, and round snapshots. Use `AW3_DATABASE` to choose a different database file, including when reading the matching inbox. The development inbox works from the terminal. All 11 normal shop items are available in shared rounds.
 

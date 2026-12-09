@@ -62,6 +62,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [x] Bootstrap the first owner from deployment configuration. Add verified school email invitations and admin revocation in the admin screen.
 - [x] Enforce admin and owner permissions on the server, require fresh authentication on sensitive controls and add an auditable record of changes.
 - [x] Build Lobby, Running, Paused and Ended states. Add Start, Stop / Pause, Resume and End Round actions with clear labels and current status feedback.
+- [x] Add an admin day skip that resolves orders, payouts, and pending impacts while preserving the clock's running or paused state.
 - [ ] Surface open country reservations, active time, player count, game version and final standings.
 - [x] Lock starting seats when a round starts. Select the map and match duration during setup. Allow a new lobby after the prior round ends.
 - [x] Persist and restore state after refresh or a server restart. Make concurrent admin actions resolve in server order and reject invalid transitions.
@@ -72,6 +73,8 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 **Local round playtest.** A verified configured owner can manage a World or Asia Pacific round and invite an admin by school email. The recipient verifies that address and accepts from the lobby. Tests cover canceled and expired invitations, fresh sign-in for sensitive actions, delegated round controls, immediate revocation, and an owner-only access log. Round tests cover locked reservations, paused time through restart, manual and scheduled endings, and a clean next lobby.
 
 ## Stage 4 — Build the economy and regular gameplay
+
+- [x] Put Multiplayer in the main navigation and give Shop a multiplayer checkout for standard and rich items.
 
 - [x] Open a running round with the planned treasury and starter army. Show the player's countries, income, orders, inventory and assets.
 - [x] Implement ordered game days and ledger payouts. Verify **$500M per intact owned country per day** plus **$500M per active Industrial Complex per day**.

@@ -19,12 +19,12 @@
         </a>
         <nav class="primary-nav" aria-label="Game screens">
           <button type="button" data-screen="map" aria-current="page">Map</button>
+          <button type="button" data-screen="multiplayer">Multiplayer</button>
           <button type="button" data-screen="shop">Shop</button>
           <button type="button" data-screen="activity">Activity</button>
           <button type="button" data-preview-scenes>Cutscenes</button>
         </nav>
         <div class="masthead-status">
-          <button type="button" class="button multiplayer-entry" data-screen="multiplayer">Multiplayer</button>
           <button class="icon-button" type="button" id="reset" title="Reset playtest" aria-label="Reset playtest" hidden></button>
         </div>
       </header>
@@ -86,7 +86,21 @@
             <div class="summary-message" id="summary-message"></div>
           </section>
         </section>
-        <section id="shop-screen" hidden></section>
+        <section id="shop-screen" hidden>
+          <div class="screen-header"><div><h1>Shop</h1></div>
+            <div class="shop-mode" role="group" aria-label="Shop mode">
+              <button class="button secondary" type="button" data-shop-mode="practice" aria-pressed="true">Practice</button>
+              <button class="button secondary" type="button" data-shop-mode="multiplayer" aria-pressed="false">Multiplayer</button>
+            </div>
+          </div>
+          <div id="practice-shop"></div>
+          <div id="multiplayer-shop" hidden>
+            <div id="multiplayer-shop-access" class="round-admin-card"></div>
+            <div id="multiplayer-shop-content"></div>
+            <p class="account-feedback" role="status"></p>
+            <div class="shop-content" id="multiplayer-catalog"></div>
+          </div>
+        </section>
         <section id="activity-screen" hidden></section>
         <section id="multiplayer-screen" hidden></section>
         <p id="feedback" class="sr-only" role="status"></p>

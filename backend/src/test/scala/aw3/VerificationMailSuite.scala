@@ -54,6 +54,13 @@ final class VerificationMailSuite extends FunSuite:
         val map = post("/api/round/admin", Obj("roundId" -> "1", "action" -> "map", "map" -> "asia-pacific"), cookie)
         assertEquals(map.statusCode(), 200)
         assertEquals(ujson.read(map.body())("round")("map").str, "asia-pacific")
+        assertEquals(post("/api/lobby/reservation", Obj("roundId" -> "1", "country" -> "JPN"), cookie).statusCode(), 200)
+        assertEquals(post("/api/round/admin", Obj("roundId" -> "1", "action" -> "start", "durationDays" -> "5"), cookie).statusCode(), 200)
+        val skip = Obj("roundId" -> "1", "action" -> "skip-days", "days" -> "2", "requestId" -> "fixture-skip-request")
+        val advanced = post("/api/round/admin", skip, cookie)
+        assertEquals(advanced.statusCode(), 200, advanced.body())
+        assertEquals(ujson.read(advanced.body())("round")("day").num.toInt, 3)
+        assertEquals(post("/api/round/admin", skip, cookie).body(), advanced.body())
         assertEquals(post("/api/email", Obj("email" -> "fixture@bsd48.org"), cookie).statusCode(), 403)
         for _ <- 1 to 8 do
           assertEquals(post("/api/local-admin", Obj("username" -> "wrong", "password" -> "wrong")).statusCode(), 401)

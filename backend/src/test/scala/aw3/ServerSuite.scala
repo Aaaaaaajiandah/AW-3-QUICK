@@ -266,6 +266,59 @@ final class ServerSuite extends FunSuite:
     }
   }
 
+  test("admin day skips settle orders and impacts while preserving the round clock state") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, new Game(data.copy(openingTreasury = 400_000_000_000L)), now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      def view(account: Account = owner) = rounds.lobby(account)("round")
+      status(409)(rounds.advanceDays(owner, 1, 1, "skip-in-lobby"))
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("USA"))
+      rounds.manage(owner, 1, "start", 4, "")
+      status(403)(rounds.advanceDays(rival, 1, 1, "player-skip"))
+      rounds.play(owner, 1, "buy-soldiers", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "soldiers"))
+      rounds.play(owner, 1, "buy-orbital", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "orbital"))
+      rounds.play(owner, 1, "move-soldiers", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
+      time += 12_345
+      rounds.advanceDays(owner, 1, 2, "skip-two-days")
+      val advanced = view()
+      assertEquals(advanced("phase").str, "running")
+      assertEquals(advanced("day").num.toInt, 3)
+      assertEquals(advanced("activeMs").num.toLong, 132_345L)
+      assertEquals(advanced("owners")("MYS").str, "Owner")
+      assertEquals(advanced("audit")(0)("action").str, "skip-days")
+      rounds.advanceDays(owner, 1, 2, "skip-two-days")
+      assertEquals(view(), advanced)
+      status(409)(rounds.advanceDays(owner, 1, 1, "skip-two-days"))
+
+      val cannon = advanced("orbital")("cannons")(0)("id")
+      rounds.play(owner, 1, "launch-orbital", Obj("type" -> "orbital-launch", "cannon" -> cannon, "targets" -> Arr("USA")))
+      rounds.manage(owner, 1, "pause", 4, "")
+      val beforeImpact = view(rival)("match")("treasury")
+      time += 70_000
+      rounds.advanceDays(owner, 1, 1, "skip-while-paused")
+      val paused = view(rival)
+      assertEquals(paused("phase").str, "paused")
+      assertEquals(paused("activeMs").num.toLong, 192_345L)
+      assertEquals(paused("ruined"), Arr("USA"))
+      assertEquals(paused("match")("treasury"), beforeImpact)
+
+      time += 600_000
+      status(403)(rounds.advanceDays(owner, 1, 1, "skip-final-day"))
+      assertEquals(view(rival), paused)
+      val freshOwner = owner.copy(authenticatedAt = time)
+      rounds.advanceDays(freshOwner, 1, 1, "skip-final-day")
+      assertEquals(view()("phase").str, "ended")
+      assertEquals(view()("completedDays").num.toInt, 4)
+      assertEquals(view()("activeMs").num.toLong, 240_000L)
+      assertEquals(view()("audit")(0)("action").str, "time-limit")
+    }
+  }
+
   test("defense affects a battle and capture transfers the complex before income is paid") {
     var time = 1_000_000L
     val now = () => time

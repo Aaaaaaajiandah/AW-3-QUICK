@@ -51,11 +51,16 @@ let match = readSave();
 let selected = countries.find(({ id }) => match?.territories[id].owned)?.id ?? initialCountry;
 let placement = selected;
 const verification = new URLSearchParams(location.hash.slice(1)).get('verify');
-let screen: Screen = verification !== null || location.hash === '#multiplayer' ? 'multiplayer' : 'map';
-if (verification !== null) history.replaceState(null, '', location.pathname + '#multiplayer');
+let screen: Screen = verification !== null || location.hash === '#multiplayer' ? 'multiplayer' : location.hash === '#shop' ? 'shop' : 'map';
+let shopMode: 'practice' | 'multiplayer' = 'multiplayer';
+if (verification !== null) history.replaceState(null, '', location.pathname + location.search + '#multiplayer');
 const gallery = createSceneGallery();
 document.querySelector('[data-preview-scenes]')!.addEventListener('click', () => gallery.open());
-const multiplayer = mountMultiplayer(documentElement('multiplayer-screen'), verification, gallery);
+const multiplayer = mountMultiplayer(documentElement('multiplayer-screen'), documentElement('multiplayer-shop'), verification, gallery, destination => {
+  screen = destination;
+  if (destination === 'shop') shopMode = 'multiplayer';
+  render();
+});
 let draft: Draft | null = null;
 let message = '';
 let atlas: Awaited<ReturnType<typeof loadMap>> | null = null;
@@ -202,23 +207,34 @@ function updateMapZoomButtons() {
   zoomOut.disabled = !atlas?.canZoomOut;
 }
 
+function renderShopItem(id: string, item: { name: string; price: number; description: string }, status = '', action = '') {
+  const glyph = catalogIcons[id as keyof typeof catalogIcons] ?? (Object.hasOwn(iconPaths, id) ? id as keyof typeof iconPaths : 'flag');
+  return `<article class="shop-item"><span class="item-icon">${icon(glyph)}</span><div><h3>${item.name}</h3>
+    <p>${item.description}</p>${status ? `<p class="unavailable">${status}</p>` : ''}</div>
+    <div class="shop-buy"><strong>${money(item.price)}</strong>${action}</div></article>`;
+}
+
+function renderMultiplayerCatalog() {
+  const section = (heading: string, products: typeof normalCatalog | typeof richCatalog) => `
+    <section class="shop-section"><h2>${heading}</h2><div class="shop-items">
+    ${Object.entries(products).map(([id, item]) => renderShopItem(id, item, '',
+      `<button class="button secondary" type="button" data-shared-item="${id}" aria-label="Select ${item.name}">Select</button>`)).join('')}
+    </div></section>`;
+  documentElement('multiplayer-catalog').innerHTML = section('Standard items', normalCatalog) + section('Rich shop', richCatalog);
+}
+
 function renderShop() {
+  documentElement('practice-shop').hidden = shopMode !== 'practice';
+  documentElement('multiplayer-shop').hidden = shopMode !== 'multiplayer';
+  for (const button of document.querySelectorAll<HTMLButtonElement>('[data-shop-mode]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.shopMode === shopMode));
+  }
+  if (shopMode !== 'practice') return;
   const practice = match;
   const owned = countries.filter(({ id }) => match?.territories[id].owned);
-  const renderItem = (id: string, item: { name: string; price: number; description: string }, status = '', action = '') => {
-    const glyph = catalogIcons[id as keyof typeof catalogIcons] ?? (Object.hasOwn(iconPaths, id) ? id as keyof typeof iconPaths : 'flag');
-    return `<article class="shop-item"><span class="item-icon">${icon(glyph)}</span><div><h3>${item.name}</h3>
-      <p>${item.description}</p>${status ? `<p class="unavailable">${status}</p>` : ''}</div>
-      <div class="shop-buy"><strong>${money(item.price)}</strong>${action}</div></article>`;
-  };
-  const shared = Object.entries(normalCatalog).filter(([id]) => !Object.hasOwn(catalog, id));
-  const rich = Object.entries(richCatalog);
-  const sharedBuy = (id: string, name: string) => `<button class="button secondary" type="button" data-shared-item="${id}" aria-label="Find ${name} in multiplayer">Find in multiplayer</button>`;
-  documentElement('shop-screen').innerHTML = `
-    <div class="screen-header"><div><h1>Shop</h1><p>Browse ${itemIds.length + shared.length + rich.length} items for practice and shared rounds.</p></div>
-      <button class="button primary" type="button" data-screen="multiplayer">Open multiplayer</button></div>
+  documentElement('practice-shop').innerHTML = `
     <div class="shop-content">
-      <section class="shop-section" aria-labelledby="practice-items"><h2 id="practice-items">Practice and multiplayer</h2>
+      <section class="shop-section" aria-labelledby="practice-items"><h2 id="practice-items">Practice items</h2>
         ${practice ? `<div class="placement"><label for="placement">Practice placement · ${money(practice.treasury)} available</label>
           <select id="placement">${owned.map(({ id, name }) => `<option value="${id}" ${placement === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>`
           : '<div class="shop-start"><p>Choose a starting country to buy items in practice.</p><button class="button secondary" type="button" data-act="return-map">Choose a country</button></div>'}
@@ -226,15 +242,8 @@ function renderShop() {
           const problem = practice ? purchaseProblem(practice, placement, id) : '';
           const item = catalog[id];
           const action = practice ? `<button class="button primary" type="button" data-item="${id}" aria-label="Buy ${item.name}" ${problem ? 'disabled' : ''}>Buy</button>` : '';
-          return renderItem(id, item, problem, action);
+          return renderShopItem(id, item, problem, action);
         }).join('')}</div>${message ? `<p class="screen-feedback">${escapeHtml(message)}</p>` : ''}
-      </section>
-      <section class="shop-section" aria-labelledby="shared-items"><h2 id="shared-items">Additional multiplayer items</h2>
-        <div class="shop-items">${shared.map(([id, item]) => renderItem(id, item, '', sharedBuy(id, item.name))).join('')}</div>
-      </section>
-      <section class="shop-section" aria-labelledby="rich-items"><h2 id="rich-items">Rich shop · Multiplayer</h2>
-        <div class="shop-items">${rich.map(([id, item]) => renderItem(id, item,
-          id === 'hyperloop' ? 'Optional round setting.' : '', sharedBuy(id, item.name))).join('')}</div>
       </section>
     </div>`;
 }
@@ -253,10 +262,10 @@ function renderActivity() {
 
 function render() {
   for (const name of ['map', 'shop', 'activity', 'multiplayer'] as const) documentElement(`${name}-screen`).hidden = screen !== name;
-  if (screen === 'multiplayer' && location.hash !== '#multiplayer') history.replaceState(null, '', '#multiplayer');
-  if (screen !== 'multiplayer' && location.hash === '#multiplayer') history.replaceState(null, '', location.pathname + location.search);
-  multiplayer.setVisible(screen === 'multiplayer');
-  for (const tab of document.querySelectorAll<HTMLButtonElement>('[data-screen]')) {
+  const hash = screen === 'multiplayer' ? '#multiplayer' : screen === 'shop' && shopMode === 'multiplayer' ? '#shop' : '';
+  if (location.hash !== hash) history.replaceState(null, '', location.pathname + location.search + hash);
+  multiplayer.setView(screen === 'multiplayer' ? 'multiplayer' : screen === 'shop' && shopMode === 'multiplayer' ? 'shop' : null);
+  for (const tab of document.querySelectorAll<HTMLButtonElement>('.primary-nav [data-screen]')) {
     if (tab.dataset.screen === screen) tab.setAttribute('aria-current', 'page');
     else tab.removeAttribute('aria-current');
   }
@@ -269,6 +278,7 @@ function render() {
 function openShop() {
   if (match?.territories[selected].owned) placement = selected;
   screen = 'shop';
+  shopMode = 'practice';
   message = '';
 }
 
@@ -370,7 +380,7 @@ function setupControls() {
     }
   });
   document.addEventListener('click', event => {
-    if (!(event.target instanceof Element) || event.target.closest('#multiplayer-screen')) return;
+    if (!(event.target instanceof Element) || event.target.closest('#multiplayer-screen, #multiplayer-shop-content')) return;
     const marker = event.target.closest<SVGElement>('[data-map-id]');
     if (isCountry(marker?.dataset.mapId)) {
       selectCountry(marker.dataset.mapId);
@@ -382,14 +392,20 @@ function setupControls() {
     const data = button.dataset;
     if (Object.keys(data).length === 0) return;
     if (data.sharedItem) {
-      screen = 'multiplayer';
+      multiplayer.selectShopItem(data.sharedItem);
+      return;
+    }
+    if (data.shopMode === 'practice' || data.shopMode === 'multiplayer') {
+      shopMode = data.shopMode;
       render();
-      multiplayer.openShop(data.sharedItem);
       return;
     }
 
     try {
-      if (data.screen === 'shop') openShop();
+      if (data.screen === 'shop') {
+        if (screen === 'multiplayer') shopMode = 'multiplayer';
+        screen = 'shop';
+      }
       else if (data.screen === 'map' || data.screen === 'activity' || data.screen === 'multiplayer') screen = data.screen;
       else if (isCountry(data.country)) selectCountry(data.country);
       else if (isCountry(data.destination)) selectCountry(data.destination);
@@ -420,6 +436,7 @@ function setupControls() {
 }
 
 setupControls();
+renderMultiplayerCatalog();
 documentElement('loading').hidden = true;
 documentElement('game').removeAttribute('aria-busy');
 render();

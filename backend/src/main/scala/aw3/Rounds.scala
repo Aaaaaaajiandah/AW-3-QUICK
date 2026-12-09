@@ -149,23 +149,28 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     if !due then false
     else db.transaction {
       val round = current()
-      val elapsed = round.elapsed(at)
-      // Advance in active-time order so an overdue impact is applied before a later day pays income.
-      def settle(state: Round): Round =
-        val nextDay = (state.completedDays + 1L) * state.dayMs
-        val nextImpact = state.cannons.flatMap(_.salvo.map(_.dueAt)).minOption.getOrElse(Long.MaxValue)
-        if nextDay <= elapsed && nextDay <= nextImpact then settle(completeDay(state))
-        // A reply at the exact deadline wins. Commit only after that instant.
-        else if nextImpact < elapsed then settle(Orbital.resolve(state, nextImpact, game.data))
-        else state
-      val settled = settle(round).copy(interceptions = round.interceptions.filter(_.expiresAt > elapsed))
-      if settled.completedDays == settled.durationDays then
-        save(ended(settled, at))
-        record(settled, "time-limit", "Round clock", at)
-      else save(settled)
+      save(finishAtLimit(resolveThrough(round, round.elapsed(at)), at))
       true
     }
   }
+
+  private def resolveThrough(round: Round, elapsed: Long): Round =
+    // Apply overdue impacts before a later day pays income.
+    @scala.annotation.tailrec
+    def settle(state: Round): Round =
+      val nextDay = (state.completedDays + 1L) * state.dayMs
+      val nextImpact = state.cannons.flatMap(_.salvo.map(_.dueAt)).minOption.getOrElse(Long.MaxValue)
+      if nextDay <= elapsed && nextDay <= nextImpact then settle(completeDay(state))
+      // A reply at the exact deadline wins. Commit only after that instant.
+      else if nextImpact < elapsed then settle(Orbital.resolve(state, nextImpact, game.data))
+      else state
+    settle(round).copy(interceptions = round.interceptions.filter(_.expiresAt > elapsed))
+
+  private def finishAtLimit(round: Round, at: Long): Round =
+    if round.completedDays == round.durationDays then
+      record(round, "time-limit", "Round clock", at)
+      ended(round, at)
+    else round
 
   private def completeDay(round: Round): Round =
     val scheduled = runCommanders(round)
@@ -308,13 +313,37 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
             index += 1
     scheduled
 
+  private def requireManager(account: Account): Unit =
+    val role = db.one("SELECT role FROM accounts WHERE id = ?", account.id)(_.getString(1))
+    if !role.exists(value => value == "owner" || value == "admin") then
+      throw RequestError(403, "An owner or admin must manage this round.")
+
+  private def requireFreshEnd(account: Account, at: Long): Unit =
+    if !account.fresh(at) then throw RequestError(403, if account.isLocalAdmin then "Sign in again before ending the round."
+      else "Request a fresh sign-in link before ending the round.")
+
+  def advanceDays(account: Account, expected: Long, days: Int, requestId: String): Unit = db.transaction {
+    val at = now()
+    requireManager(account)
+    val round = current()
+    checkRound(round, expected)
+    if registerRequest(round.id, account.id, requestId, Obj("type" -> "skip-days", "days" -> days)) then
+      if round.phase != "running" && round.phase != "paused" then throw RequestError(409, "Skip days during an active round.")
+      if days < 1 || days > 365 then throw RequestError(400, "Enter a number of days from 1 to 365.")
+      val limit = round.durationDays * round.dayMs
+      val elapsed = math.min(limit, round.elapsed(at) + days * round.dayMs)
+      if elapsed == limit then requireFreshEnd(account, at)
+      val advanced = round.copy(activeMs = elapsed, runningSince = round.runningSince.map(_ => at))
+      val settled = resolveThrough(advanced, elapsed)
+      record(settled, "skip-days", account.displayName, at)
+      save(finishAtLimit(settled, at))
+  }
+
   def manage(account: Account, expected: Long, action: String, duration: Int, map: String): Unit =
     val at = now()
     tick(at)
     db.transaction {
-      val role = db.one("SELECT role FROM accounts WHERE id = ?", account.id)(_.getString(1))
-      if !role.exists(value => value == "owner" || value == "admin") then
-        throw RequestError(403, "An owner or admin must manage this round.")
+      requireManager(account)
       val round = current()
       checkRound(round, expected)
       val updated = action match
@@ -341,8 +370,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
           round.copy(phase = "running", runningSince = Some(at))
         case "end" =>
           if round.phase != "paused" && round.phase != "running" then throw RequestError(409, "Only an active round can end.")
-          if !account.fresh(at) then throw RequestError(403, if account.isLocalAdmin then "Sign in again before ending the round."
-            else "Request a fresh sign-in link before ending the round.")
+          requireFreshEnd(account, at)
           ended(round, at)
         case "new" =>
           if round.phase != "ended" then throw RequestError(409, "End the current round before opening a new lobby.")
@@ -355,41 +383,47 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         record(updated, action, account.displayName, at)
     }
 
+  private def registerRequest(roundId: Long, accountId: Long, requestId: String, command: Obj): Boolean =
+    val prior = db.one("SELECT command FROM round_requests WHERE round_id = ? AND account_id = ? AND request_id = ?",
+      roundId, accountId, requestId)(_.getString(1))
+    prior match
+      case Some(raw) =>
+        if ujson.read(raw) != command then throw RequestError(409, "This request ID already belongs to another action.")
+        false
+      case None =>
+        db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
+          roundId, accountId, requestId, ujson.write(command))
+        true
+
   def play(account: Account, expected: Long, requestId: String, command: Obj, onTick: () => Unit = () => ()): Unit = db.locked {
     val at = now()
     if tick(at) then onTick()
     db.transaction {
       val round = current()
       checkRound(round, expected)
-      val prior = db.one("SELECT command FROM round_requests WHERE round_id = ? AND account_id = ? AND request_id = ?",
-        round.id, account.id, requestId)(_.getString(1))
-      prior match
-        case Some(raw) => if ujson.read(raw) != command then throw RequestError(409, "This request ID already belongs to another action.")
-        case None =>
-          val actionType = command("type").str
-          if round.phase != "running" && !(round.phase == "paused" && actionType == "commander-stop") then
-            throw RequestError(409, "Orders and purchases require a running round.")
-          val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
-          val updated = actionType match
-            case "purchase" if command("item").str == "orbital" =>
-              val next = Orbital.purchase(round, player, command("country").str, round.elapsed(at), game)
-              recordSpecialPurchase(round, player, next, requestId, "orbital")
-              next
-            case "orbital-intercept" =>
-              val next = Orbital.intercept(round, player, command("salvo").num.toLong, round.elapsed(at), game)
-              recordSpecialPurchase(round, player, next, requestId, "interceptor")
-              next
-            case "purchase" if command("item").str == "revive" =>
-              val country = command("country").str
-              val next = CountryRevive.purchase(round, player, country, command("loss").num.toLong, game)
-              recordSpecialPurchase(round, player, next, requestId, "revive", Some(country))
-              next
-            case "orbital-launch" =>
-              Orbital.launch(round, player, command("cannon").num.toLong, command("targets").arr.toVector.map(_.str), round.elapsed(at), game.data)
-            case _ => playStandard(round, player, requestId, command)
-          db.update("INSERT INTO round_requests (round_id,account_id,request_id,command) VALUES (?,?,?,?)",
-            round.id, account.id, requestId, ujson.write(command))
-          save(updated)
+      if registerRequest(round.id, account.id, requestId, command) then
+        val actionType = command("type").str
+        if round.phase != "running" && !(round.phase == "paused" && actionType == "commander-stop") then
+          throw RequestError(409, "Orders and purchases require a running round.")
+        val player = round.players.find(_.accountId == account.id).getOrElse(throw RequestError(403, "You need a starting country to play this round."))
+        val updated = actionType match
+          case "purchase" if command("item").str == "orbital" =>
+            val next = Orbital.purchase(round, player, command("country").str, round.elapsed(at), game)
+            recordSpecialPurchase(round, player, next, requestId, "orbital")
+            next
+          case "orbital-intercept" =>
+            val next = Orbital.intercept(round, player, command("salvo").num.toLong, round.elapsed(at), game)
+            recordSpecialPurchase(round, player, next, requestId, "interceptor")
+            next
+          case "purchase" if command("item").str == "revive" =>
+            val country = command("country").str
+            val next = CountryRevive.purchase(round, player, country, command("loss").num.toLong, game)
+            recordSpecialPurchase(round, player, next, requestId, "revive", Some(country))
+            next
+          case "orbital-launch" =>
+            Orbital.launch(round, player, command("cannon").num.toLong, command("targets").arr.toVector.map(_.str), round.elapsed(at), game.data)
+          case _ => playStandard(round, player, requestId, command)
+        save(updated)
     }
   }
 
