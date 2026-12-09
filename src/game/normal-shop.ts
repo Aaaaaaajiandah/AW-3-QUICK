@@ -7,7 +7,7 @@ export const normalCatalog = {
   destroyers: { name: 'Destroyers', price: 2_500_000_000, description: 'Deploys in an owned port. Reveals submarines and gains +2 against them in its sea zone.' },
   submarines: { name: 'Submarines', price: 1_000_000_000, description: 'Deploys in an owned port. An opposing Destroyer in the same sea zone can reveal it.' },
   fighter: { name: 'Fighter Jet', price: 2_000_000_000, description: 'Supports a friendly attack or intercepts air support over its airfield.' },
-  aaa: { name: 'Triple A guns', price: 1_000_000_000, description: 'Stops the first air support mission against this country each day.' },
+  aaa: { name: 'Triple A guns', price: 1_000_000_000, description: 'Stationary defenses that stop the first air support mission against this occupied country each day.' },
   ac130: { name: 'AC-130', price: 3_000_000_000, description: 'Supports a friendly attack, then rests for one game day.' },
   battleship: { name: 'Battleship', price: 4_000_000_000, description: 'Deploys in an owned port and can add +2 to an attack on the country bordering its sea zone.' },
   nuke: { name: 'Another nuke', price: 50_000_000_000, description: 'Adds one item to your inventory. A successful strike ruins one rival country.' },

@@ -1,7 +1,7 @@
 import { countryById, findCountries, hasCountry, mapCountries, mapCountry, mapNames, neighbors, practiceMap, type CountryId, type MapId } from './game/board.ts';
 import {
   advanceDay, availableArmies, cancelOrder, catalog, DAILY_INCOME, dailyIncome, money,
-  OPENING_TREASURY, purchase, purchaseProblem, queueMove, startMatch, type ArmyKind, type ItemId, type Match,
+  OPENING_TREASURY, purchase, purchaseProblem, queueMove, restorePracticeOccupation, startMatch, type ArmyKind, type ItemId, type Match,
 } from './game/rules.ts';
 import { normalCatalog } from './game/normal-shop.ts';
 import { pendingRichItems, richCatalog, type RichItemId } from './game/rich-shop.ts';
@@ -38,7 +38,7 @@ function readSave(): Match | null {
     const saved: Match = JSON.parse(localStorage.getItem(saveKey) ?? 'null');
     if (saved?.version === 1 && (saved.map ?? practiceMap) === localMap && Number.isSafeInteger(saved.treasury) && Number.isInteger(saved.day)
       && Array.isArray(saved.orders) && Array.isArray(saved.events)
-      && countries.every(({ id }) => saved.territories?.[id])) return saved;
+      && countries.every(({ id }) => saved.territories?.[id])) return restorePracticeOccupation(saved);
   } catch {
     // Storage may be disabled or contain an unreadable save.
   }
@@ -76,7 +76,7 @@ function save(next: Match | null, confirmation: string) {
 }
 
 function moveDestinations(origin: CountryId, army: ArmyKind) {
-  return neighbors(origin, localMap).filter(({ id }) => army !== 'artillery' || match?.territories[id].owned);
+  return neighbors(origin, localMap).filter(({ id }) => army === 'soldiers' || match?.territories[id].owned);
 }
 
 function selectCountry(id: CountryId) {
@@ -114,6 +114,7 @@ function draftPanel(order: Draft) {
     <p class="country-region">Movement order</p>
     <h2 id="country-heading" tabindex="-1">${order.destination ? nameOf(order.destination) : 'Choose destination'}</h2>
     <p class="country-detail">${catalog[order.army].name} from ${nameOf(order.origin)} · resolves next day.</p>
+    ${order.army === 'soldiers' && match && availableArmies(match, order.origin, 'soldiers') === 1 ? '<p class="country-detail">If the last Soldiers army leaves, this country becomes neutral. Stationary structures stay behind and other stationed units are removed.</p>' : ''}
     <div class="destination-list">${destinations.map(({ id, kind }) => `
       <button class="destination-button" type="button" data-destination="${id}" aria-pressed="${id === order.destination}">
         <span>${nameOf(id)}</span><span>${kind === 'sea' ? 'Sea link' : 'Land link'}</span>
@@ -142,7 +143,8 @@ function territoryPanel() {
 
   if (!owned) return `${countryHeader}
     <div class="country-facts"><div><span>Income if claimed</span><strong>${money(income)} / day</strong></div></div>
-    <p class="country-detail">Queue a move from a linked country you control to claim this territory.</p>`;
+    ${territory?.industry ? '<p class="country-detail">Unoccupied Industrial Complex · Inactive until claimed.</p>' : ''}
+    <p class="country-detail">Move Soldiers here from a linked country to claim this territory.</p>`;
 
   const activeMatch = match;
   return `${countryHeader}
@@ -154,7 +156,7 @@ function territoryPanel() {
       const available = availableArmies(activeMatch, selected, army);
       const canMove = available > 0 && moveDestinations(selected, army).length > 0;
       const count = available === stationed ? `${stationed} stationed` : `${available} of ${stationed} available`;
-      return `<div class="army-row"><span class="army-icon">${icon(army)}</span><div><strong>${catalog[army].name}</strong><span>${count}</span></div>
+      return `<div class="army-row"><span class="army-icon">${icon(army)}</span><div><strong>${catalog[army].name}</strong><span>${count}${army === 'soldiers' ? ' · Occupies territory' : ''}</span></div>
         <button class="button secondary" type="button" data-army="${army}" ${canMove ? '' : 'disabled'}>Move</button></div>`;
     }).join('') || '<p class="country-detail">No armies stationed here.</p>'}</div>
     <button class="button primary full" data-act="open-shop">Open shop</button>`;
@@ -207,6 +209,7 @@ function renderShop() {
   };
   const shared = Object.entries(normalCatalog).filter(([id]) => !Object.hasOwn(catalog, id));
   const rich = Object.entries(richCatalog);
+  const sharedBuy = (id: string, name: string) => `<button class="button secondary" type="button" data-shared-item="${id}" aria-label="Find ${name} in multiplayer">Find in multiplayer</button>`;
   documentElement('shop-screen').innerHTML = `
     <div class="screen-header"><div><h1>Shop</h1><p>Browse ${itemIds.length + shared.length + rich.length} items for practice and shared rounds.</p></div>
       <button class="button primary" type="button" data-screen="multiplayer">Open multiplayer</button></div>
@@ -223,11 +226,13 @@ function renderShop() {
         }).join('')}</div>${message ? `<p class="screen-feedback">${escapeHtml(message)}</p>` : ''}
       </section>
       <section class="shop-section" aria-labelledby="shared-items"><h2 id="shared-items">Additional multiplayer items</h2>
-        <div class="shop-items">${shared.map(([id, item]) => renderItem(id, item)).join('')}</div>
+        <div class="shop-items">${shared.map(([id, item]) => renderItem(id, item, '', sharedBuy(id, item.name))).join('')}</div>
       </section>
       <section class="shop-section" aria-labelledby="rich-items"><h2 id="rich-items">Rich shop · Multiplayer</h2>
-        <div class="shop-items">${rich.map(([id, item]) => renderItem(id, item,
-          pendingRichItems.has(id as RichItemId) ? 'Coming in a later update.' : id === 'hyperloop' ? 'Optional round setting.' : '')).join('')}</div>
+        <div class="shop-items">${rich.map(([id, item]) => {
+          if (pendingRichItems.has(id as RichItemId)) return renderItem(id, item, 'Coming in a later update.');
+          return renderItem(id, item, id === 'hyperloop' ? 'Optional round setting.' : '', sharedBuy(id, item.name));
+        }).join('')}</div>
       </section>
     </div>`;
 }
@@ -372,6 +377,12 @@ function setupControls() {
     if (!button) return;
     const data = button.dataset;
     if (Object.keys(data).length === 0) return;
+    if (data.sharedItem) {
+      screen = 'multiplayer';
+      render();
+      multiplayer.openShop(data.sharedItem);
+      return;
+    }
 
     try {
       if (data.screen === 'shop') openShop();

@@ -8,11 +8,11 @@ final case class Player(accountId: Long, displayName: String, country: String, s
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
     completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
     ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false,
-    shelterSeed: String = ""):
+    shelterSeed: String = "", unoccupiedInstallations: Map[String, Installations] = Map.empty):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
-    player.state.territories.iterator.collect { case (id, territory) if territory.owned => id -> player }).toMap
+    player.state.territories.iterator.collect { case (id, territory) if territory.occupied => id -> player }).toMap
 
 final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long, enableHyperloop: Boolean = false):
   db.schema("""
@@ -37,8 +37,25 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     else
       val round = current()
       initializeTreasury(round, "Balance when ledger tracking began")
-      if round.shelterSeed.isEmpty then save(round.copy(shelterSeed = UUID.randomUUID().toString))
+      val updated = restoreOccupation(round)
+      val seeded = if updated.shelterSeed.isEmpty then updated.copy(shelterSeed = UUID.randomUUID().toString) else updated
+      if seeded != round then save(seeded)
   }
+
+  private def restoreOccupation(round: Round): Round =
+    var abandoned = round.unoccupiedInstallations
+    var garrisons = round.garrisons
+    val players = round.players.map { player =>
+      val territories = player.state.territories.map { (id, territory) =>
+        if territory.owned && !territory.occupied then
+          if territory.installations.nonEmpty then abandoned = abandoned.updated(id, territory.installations)
+          garrisons = garrisons.updated(id, 0)
+          id -> Territory(false, 0, 0, false)
+        else id -> territory
+      }
+      player.copy(state = player.state.copy(territories = territories))
+    }
+    round.copy(players = players, garrisons = garrisons, unoccupiedInstallations = abandoned)
 
   private def initializeTreasury(round: Round, description: String): Unit =
     round.players.foreach { player =>
@@ -66,6 +83,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "runningSince" -> round.runningSince.fold[Value](Null)(jsonNumber), "nextOrderId" -> jsonNumber(round.nextOrderId),
     "ruined" -> Arr.from(round.ruined.toVector.sorted),
     "garrisons" -> Obj.from(round.garrisons.iterator.map((country, count) => country -> ujson.Num(count))),
+    "unoccupiedInstallations" -> Obj.from(round.unoccupiedInstallations.iterator.map((country, assets) => country -> assets.encode)),
     "hyperloopEnabled" -> round.hyperloopEnabled,
     "shelterSeed" -> round.shelterSeed,
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
@@ -88,11 +106,14 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     val players = json("players").arr.toVector.map { row =>
       Player(row("accountId").num.toLong, row("displayName").str, row("country").str, MatchState.decode(row("match"), map))
     }
+    val installations = json.get("unoccupiedInstallations").toVector.flatMap(_.obj.iterator.map { (country, assets) =>
+      country -> Installations.decode(assets)
+    }).toMap
     Round(id, map, json("revision").num.toLong, phase, json("dayMs").num.toLong, json("durationDays").num.toInt,
       json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
       json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet),
       json.get("garrisons").fold(Map.empty[String, Int])(_.obj.iterator.map((country, count) => country -> count.num.toInt).toMap),
-      json.get("hyperloopEnabled").exists(_.bool), json.get("shelterSeed").fold("")(_.str))
+      json.get("hyperloopEnabled").exists(_.bool), json.get("shelterSeed").fold("")(_.str), installations)
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -149,7 +170,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
 
   private def standings(round: Round): Arr =
     val collator = Collator.getInstance(Locale.ENGLISH)
-    val scores = round.players.map(player => (player.displayName, player.state.territories.valuesIterator.count(_.owned), player.state.treasury))
+    val scores = round.players.map(player => (player.displayName, player.state.territories.valuesIterator.count(_.occupied), player.state.treasury))
       .sortWith { (a, b) =>
         if a._2 != b._2 then a._2 > b._2 else if a._3 != b._3 then a._3 > b._3 else collator.compare(a._1, b._1) < 0
       }
@@ -203,13 +224,16 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     else round.ownership.get(country).filter(_.accountId != accountId).fold(0)(_.state.territories(country).armies(army))
 
   private def queueOrder(round: Round, player: Player, order: Order): MatchState =
-    val rival = round.ownership.get(order.to).exists(_.accountId != player.accountId)
+    val controller = round.ownership.get(order.to)
+    val rival = controller.exists(_.accountId != player.accountId)
     val contests = order.action == "attack" || order.action == "raid"
     if (order.action == "move" || contests || order.action == "support") && round.ruined.contains(order.to) then
       throw RequestError(409, "This country is ruined.")
     if order.action == "move" && rival then throw RequestError(409, "A rival controls that country. Choose Occupy or Attack only.")
-    if contests && !rival then throw RequestError(409, "Choose a country held by a rival to attack.")
-    if order.action == "support" && player.state.territories.get(order.to).exists(_.owned) then
+    if order.action == "attack" && !rival then throw RequestError(409, "Choose a country held by a rival to occupy.")
+    if order.action == "raid" && !rival && (controller.nonEmpty || round.garrisons.getOrElse(order.to, game.data.neutralGarrison) == 0) then
+      throw RequestError(409, "Choose a rival country or a neutral garrison to attack.")
+    if order.action == "support" && player.state.territories.get(order.to).exists(_.occupied) then
       throw RequestError(409, "Choose a country outside your control for support.")
     if game.data.shipStats.contains(order.army) then
       if order.action == "engage" && !new RoundVisibility(round, player.accountId, game.data).seaContacts.contains(order.from) then

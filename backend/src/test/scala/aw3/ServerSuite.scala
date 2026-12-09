@@ -155,15 +155,17 @@ final class ServerSuite extends FunSuite:
         val view = rounds.lobby(owner)("round")
         assertEquals(view("day").num.toInt, 2)
         assertEquals(view("owners")("MYS").str, "Owner")
-        assertEquals(view("match")("treasury").num.toLong, 4_500_000_000L)
+        assert(!view("owners").obj.contains("SGP"))
+        assert(view("countryContacts")("SGP")("industry").bool)
+        assertEquals(view("match")("treasury").num.toLong, 3_500_000_000L)
         val income = view("treasuryHistory")(0)
-        assertEquals(income, Obj("day" -> 1, "description" -> "Daily income", "amount" -> 1_500_000_000, "balance" -> jsonNumber(4_500_000_000L)))
+        assertEquals(income, Obj("day" -> 1, "description" -> "Daily income", "amount" -> 500_000_000, "balance" -> jsonNumber(3_500_000_000L)))
         assertEquals(view("treasuryHistory").arr.size, 3)
         assertEquals(rounds.lobby(wing)("round")("treasuryHistory").arr.map(_("amount").num.toLong).toVector,
           Vector(500_000_000L, 5_000_000_000L))
         assert(rounds.lobby(wing)("round")("match")("events")(1)("title").str.contains("blocked"))
         rounds.manage(owner, 1, "end", 3, "")
-        assertEquals(rounds.lobby(wing)("round")("standings")(0)("displayName").str, "Owner")
+        assertEquals(rounds.lobby(wing)("round")("standings")(0)("displayName").str, "Wing")
         rounds.manage(owner, 1, "new", 3, "")
         assertEquals(rounds.lobby(wing)("round")("map").str, "world")
         assertEquals(rounds.lobby(wing)("reservations").arr.size, 0)
@@ -217,12 +219,17 @@ final class ServerSuite extends FunSuite:
       rounds.manage(account, 1, "start", 30, "")
       db.update("""UPDATE rounds SET state = json_remove(state, '$.map', '$.players[0].match.map',
         '$.players[0].match.territories.JPN.artillery', '$.shelterSeed', '$.players[0].match.recovery') WHERE id = 1""")
+      db.update("""UPDATE rounds SET state = json_set(state, '$.players[0].match.territories.KOR.owned', json('true'),
+        '$.players[0].match.territories.KOR.industry', json('true')) WHERE id = 1""")
       val round = new Rounds(db, new Game(data), now, 60_000).lobby(account)("round")
       assertEquals(round("map").str, "asia-pacific")
       assertEquals(round("match")("territories").obj.size, 19)
       assertEquals(round("match")("treasury").num.toLong, 5_000_000_000L)
       assertEquals(round("match")("territories")("JPN")("artillery").num.toInt, 0)
       assert(round("match")("recovery").obj.isEmpty)
+      assert(!round("owners").obj.contains("KOR"))
+      assertEquals(round("garrisons")("KOR").num.toInt, 0)
+      assert(round("countryContacts")("KOR")("industry").bool)
       assert(!round.obj.contains("shelterSeed"))
       assert(db.one("SELECT json_extract(state, '$.shelterSeed') FROM rounds WHERE id = 1")(_.getString(1)).exists(_.nonEmpty))
     }
@@ -266,24 +273,29 @@ final class ServerSuite extends FunSuite:
       rounds.reserve(rival, 1, Some("MYS"))
       rounds.manage(owner, 1, "start", 30, "")
       val attack = Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")
+      def buy(country: String, item: String) = Obj("type" -> "purchase", "country" -> country, "item" -> item)
+      rounds.play(owner, 1, "reserve-soldiers", buy("SGP", "soldiers"))
       rounds.play(rival, 1, "place-complex", Obj("type" -> "purchase", "country" -> "MYS", "item" -> "industry"))
       status(409)(rounds.play(owner, 1, "attack-neutral", Obj("type" -> "attack", "from" -> "SGP", "to" -> "IDN", "army" -> "soldiers")))
       status(409)(rounds.play(owner, 1, "move-rival", Obj("type" -> "move", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")))
       rounds.play(owner, 1, "ordered-attack", attack)
       rounds.play(rival, 1, "ordered-guard", Obj("type" -> "defend", "from" -> "MYS", "army" -> "soldiers"))
       status(409)(rounds.play(rival, 1, "duplicate-army", Obj("type" -> "move", "from" -> "MYS", "to" -> "THA", "army" -> "soldiers")))
+      rounds.play(rival, 1, "reinforce-guard", buy("MYS", "soldiers"))
       time += 60_000
       assert(rounds.tick())
       val held = rounds.lobby(rival)("round")
       assertEquals(held("owners")("MYS").str, "Rival")
-      assertEquals(held("match")("territories")("MYS")("soldiers").num.toInt, 0)
-      assertEquals(held("match")("treasury").num.toLong, 4_000_000_000L)
+      assertEquals(held("match")("territories")("MYS")("soldiers").num.toInt, 2)
+      assertEquals(held("match")("treasury").num.toLong, 3_500_000_000L)
       val repelled = rounds.lobby(owner)("round")("match")
-      assertEquals(repelled("territories")("SGP")("soldiers").num.toInt, 0)
+      assertEquals(repelled("territories")("SGP")("soldiers").num.toInt, 1)
       assertEquals(repelled("events")(1)("title").str, "Attack on Malaysia repelled")
 
-      rounds.play(owner, 1, "place-army", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "tanks"))
-      rounds.play(owner, 1, "second-attack", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks"))
+      rounds.play(owner, 1, "place-army", buy("SGP", "soldiers"))
+      rounds.play(owner, 1, "place-artillery", buy("SGP", "artillery"))
+      rounds.play(owner, 1, "support-capture", Obj("type" -> "support", "from" -> "SGP", "to" -> "MYS", "army" -> "artillery"))
+      rounds.play(owner, 1, "second-attack", attack)
       rounds.manage(owner, 1, "pause", 30, "")
       time += 120_000
       assert(!rounds.tick())
@@ -295,24 +307,24 @@ final class ServerSuite extends FunSuite:
       val captured = rounds.lobby(owner)("round")
       assertEquals(captured("owners")("MYS").str, "Owner")
       assert(captured("match")("territories")("MYS")("industry").bool)
-      assertEquals(captured("match")("territories")("MYS")("tanks").num.toInt, 1)
-      assertEquals(captured("match")("treasury").num.toLong, 6_000_000_000L)
+      assertEquals(captured("match")("territories")("MYS")("soldiers").num.toInt, 1)
+      assertEquals(captured("match")("treasury").num.toLong, 5_000_000_000L)
       assertEquals(captured("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
       val defeatedView = rounds.lobby(rival)("round")
       assertEquals(defeatedView("treasuryHistory")(0)("amount").num.toLong, 0L)
       val defeated = defeatedView("match")
       assert(!defeated("territories")("MYS")("owned").bool)
       assert(!defeated("territories")("MYS")("industry").bool)
-      assertEquals(defeated("treasury").num.toLong, 4_000_000_000L)
+      assertEquals(defeated("treasury").num.toLong, 3_500_000_000L)
     }
   }
 
   test("losing an army before its order cannot move a replacement or resolve a second attack") {
     val dataGame = new Game(data)
-    val first = dataGame.purchase(dataGame.start("SGP", "world"), "SGP", "tanks")
+    val first = dataGame.start("SGP", "world")
     val second = dataGame.start("MYS", "world")
     val third = dataGame.start("THA", "world")
-    val attacker = Player(1, "First", "SGP", dataGame.queue(first, Order(1, "SGP", "MYS", "tanks", "attack")))
+    val attacker = Player(1, "First", "SGP", dataGame.queue(first, Order(1, "SGP", "MYS", "soldiers", "attack")))
     val defender = Player(2, "Second", "MYS", dataGame.queue(second, Order(2, "MYS", "THA", "soldiers", "attack")))
     val other = Player(3, "Third", "THA", third)
     val round = Round(1, "world", 0, "running", 60_000, 30, 0, 0, Some(1_000_000), 3, Vector(attacker, defender, other))
@@ -344,10 +356,12 @@ final class ServerSuite extends FunSuite:
       status(409)(rounds.play(owner, 1, "unsupported-neutral-move", order("move", "SGP", "MYS", "artillery")))
       status(409)(rounds.play(owner, 1, "support-too-far", order("support", "SGP", "JPN", "artillery")))
       status(409)(rounds.play(owner, 1, "wrong-army-for-support", order("support", "SGP", "THA", "soldiers")))
+      rounds.play(owner, 1, "garrison-singapore", Obj("type" -> "purchase", "country" -> "SGP", "item" -> "soldiers"))
       rounds.play(owner, 1, "ground-leads-move", order("move", "SGP", "MYS", "soldiers"))
       time += 60_000
       assert(rounds.tick())
       rounds.play(rival, 1, "defend-with-soldiers", order("defend", "THA", "THA", "soldiers"))
+      rounds.play(owner, 1, "garrison-malaysia", Obj("type" -> "purchase", "country" -> "MYS", "item" -> "soldiers"))
       rounds.play(owner, 1, "ground-attack-first", order("attack", "MYS", "THA", "soldiers"))
       rounds.play(owner, 1, "support-first", order("support", "SGP", "THA", "artillery"))
       rounds.play(owner, 1, "support-second", order("support", "SGP", "THA", "artillery"))
@@ -359,7 +373,7 @@ final class ServerSuite extends FunSuite:
       assertEquals(state("territories")("SGP")("artillery").num.toInt, 2)
       assertEquals(state("territories")("THA")("artillery").num.toInt, 0)
       assertEquals(state("territories")("THA")("soldiers").num.toInt, 1)
-      assertEquals(state("treasury").num.toLong, 5_500_000_000L)
+      assertEquals(state("treasury").num.toLong, 4_500_000_000L)
       val events = state("events").arr
       assertEquals(events.count(event => event("title").str == "Artillery supported the attack on Thailand"), 1)
       assert(events.exists(event => event("title").str == "Artillery support for Thailand skipped"))
@@ -394,6 +408,7 @@ final class ServerSuite extends FunSuite:
       assertEquals(view("treasuryHistory").arr.size, 2)
       status(409)(rounds.play(owner, 1, "foreign-airfield", purchase("THA", "fighter")))
       status(409)(rounds.play(owner, 1, "out-of-range", order("support", "SGP", "GBR", "ac130")))
+      rounds.play(owner, 1, "garrison-airfield", purchase("SGP", "soldiers"))
       rounds.play(owner, 1, "claim-malaysia", order("move", "SGP", "MYS", "soldiers"))
       time += 60_000
       assert(rounds.tick())
@@ -442,6 +457,7 @@ final class ServerSuite extends FunSuite:
       buy(owner, "first-fighter", "SGP", "fighter")
       buy(owner, "second-fighter", "SGP", "fighter")
       buy(owner, "another-soldier", "SGP", "soldiers")
+      buy(owner, "keep-airfield-garrison", "SGP", "soldiers")
       rounds.play(rival, 1, "intercept", Obj("type" -> "defend", "from" -> "MYS", "army" -> "fighter"))
       for index <- 1 to 2 do
         rounds.play(owner, 1, s"attack-$index", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
@@ -686,8 +702,8 @@ final class ServerSuite extends FunSuite:
       assertEquals(watching("match"), Null)
 
       status(409)(rounds.play(owner, 1, "buy-before-capture", buy("MYS", "soldiers")))
-      rounds.play(owner, 1, "starting-tank", buy("SGP", "tanks"))
-      val attack = Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks")
+      rounds.play(owner, 1, "starting-garrison", buy("SGP", "soldiers"))
+      val attack = Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers")
       rounds.play(owner, 1, "attack-malaysia", attack)
       time += 60_000
       assert(rounds.tick())
@@ -753,7 +769,8 @@ final class ServerSuite extends FunSuite:
       assert(rounds.lobby(observer)("round")("garrisons").obj.isEmpty)
       rounds.play(owner, 1, "tank", buy("tanks"))
       rounds.play(owner, 1, "artillery", buy("artillery"))
-      rounds.play(owner, 1, "nepal-advance", advance("NPL", "tanks"))
+      status(409)(rounds.play(owner, 1, "tank-cannot-claim", advance("NPL", "tanks")))
+      rounds.play(owner, 1, "nepal-raid", Obj("type" -> "raid", "from" -> "IND", "to" -> "NPL", "army" -> "tanks"))
       time += 60_000
       assert(rounds.tick())
       val reopened = new Rounds(db, game, now, 60_000)
@@ -762,10 +779,11 @@ final class ServerSuite extends FunSuite:
       assertEquals(repelled("garrisons")("NPL").num.toInt, 0)
       assertEquals(repelled("match")("territories")("IND")("tanks").num.toInt, 0)
       assertEquals(repelled("treasuryHistory")(0)("amount").num.toLong, 500_000_000L)
-      assert(repelled("match")("events").arr.exists(event => event("title").str == "Advance into Nepal repelled" &&
+      assert(repelled("match")("events").arr.exists(event => event("title").str == "Attack on Nepal repelled" &&
         event("detail").str.contains("Attack 2 vs defense 2")))
 
       reopened.play(owner, 1, "spare-soldiers", buy("soldiers"))
+      reopened.play(owner, 1, "keep-india-garrison", buy("soldiers"))
       reopened.play(owner, 1, "claim-nepal", advance("NPL", "soldiers"))
       reopened.play(owner, 1, "advance-bhutan", advance("BTN", "soldiers"))
       reopened.play(owner, 1, "support-bhutan",
@@ -786,15 +804,16 @@ final class ServerSuite extends FunSuite:
   test("rugged terrain affects rival battles and keeps Tank sea landings out of the queue") {
     val game = new Game(data)
     val australian = game.purchase(game.start("AUS", "world"), "AUS", "tanks")
-    status(409)(game.queue(australian, Order(1, "AUS", "PNG", "tanks")))
+    assert(intercept[RequestError](game.queue(australian, Order(1, "AUS", "PNG", "tanks", "raid"))).message.contains("rugged terrain by sea"))
     assertEquals(game.queue(australian, Order(1, "AUS", "PNG", "soldiers")).orders.size, 1)
     val attacker = game.purchase(game.start("IND", "world"), "IND", "tanks")
-    val attacking = game.queue(attacker, Order(1, "IND", "NPL", "tanks", "attack"))
+    val attacking = game.queue(attacker, Order(1, "IND", "NPL", "tanks", "raid"))
     val defender = game.start("NPL", "world")
     val opened = Round(1, "world", 1, "running", 60_000, 30, 0, 0, Some(1_000_000L), 2,
       Vector(Player(1, "Owner", "IND", attacking), Player(2, "Rival", "NPL", defender)))
     val resolved = new DayOrders(opened, game).resolve()
-    assertEquals(resolved.ownership("NPL").accountId, 2L)
+    assert(!resolved.ownership.contains("NPL"))
+    assertEquals(resolved.garrisons("NPL"), 0)
     assertEquals(resolved.players(0).state.territories("IND").tanks, 0)
     assertEquals(resolved.players(1).state.territories("NPL").soldiers, 0)
     assert(resolved.players(0).state.events.exists(_.detail.contains("Rugged terrain: +1 defense, −1 Tank attack.")))
@@ -860,7 +879,7 @@ final class ServerSuite extends FunSuite:
         rounds.reserve(player, 1, Some(country))
       rounds.manage(owner, 1, "start", 30, "")
       val buy = Obj("type" -> "purchase", "item" -> "icbm")
-      def target(country: String, army: String = "soldiers") = Obj("type" -> "icbm", "to" -> country, "army" -> army)
+      def target(country: String, army: String = "tanks") = Obj("type" -> "icbm", "to" -> country, "army" -> army)
       status(409)(rounds.play(owner, 1, "no-stock", target("MYS")))
       rounds.play(owner, 1, "buy-icbm", buy)
       rounds.play(owner, 1, "buy-icbm", buy)
@@ -872,7 +891,7 @@ final class ServerSuite extends FunSuite:
         rounds.play(rival, 1, s"buy-$item", Obj("type" -> "purchase", "item" -> item, "country" -> "MYS"))
       rounds.play(owner, 1, "queue-icbm", target("MYS"))
       status(409)(rounds.play(owner, 1, "duplicate-stack", target("MYS")))
-      status(409)(rounds.play(owner, 1, "reserved-for-soldiers", target("MYS", "tanks")))
+      status(409)(rounds.play(owner, 1, "reserved-for-tanks", target("MYS", "soldiers")))
       rounds.play(other, 1, "buy-other-icbm", buy)
       rounds.play(other, 1, "queue-later-icbm", target("MYS"))
       rounds.manage(owner, 1, "pause", 30, "")
@@ -886,8 +905,8 @@ final class ServerSuite extends FunSuite:
       reopened.play(owner, 1, "queue-icbm", target("MYS"))
       val outcome = reopened.lobby(rival)("round")
       val malaysia = outcome("match")("territories")("MYS")
-      assertEquals(malaysia("soldiers").num.toInt, 0)
-      assertEquals(malaysia("tanks").num.toInt, 1)
+      assertEquals(malaysia("soldiers").num.toInt, 2)
+      assertEquals(malaysia("tanks").num.toInt, 0)
       assert(malaysia("industry").bool)
       assertEquals(outcome("owners")("MYS").str, "Rival")
       assert(outcome("ruined").arr.isEmpty)
@@ -909,7 +928,7 @@ final class ServerSuite extends FunSuite:
     status(409)(game.purchase(one, "MYS", "hyperloop", hyperloopEnabled = true))
     val otherCountries = Vector("MYS", "IDN", "THA", "JPN", "KOR")
     val withComplex = game.purchase(one, "SGP", "industry")
-    val expanded = withComplex.copy(territories = withComplex.territories ++ otherCountries.map(_ -> Territory(true, 0, 0, false)))
+    val expanded = withComplex.copy(territories = withComplex.territories ++ otherCountries.map(_ -> Territory(true, 1, 0, false)))
     val two = game.purchase(expanded, "MYS", "hyperloop", hyperloopEnabled = true)
     assertEquals(game.income(two, true), (3_500_000_000L, 2, 4_235_000_000L))
     val max = otherCountries.slice(1, 4).foldLeft(two) { (state, country) =>
@@ -936,8 +955,8 @@ final class ServerSuite extends FunSuite:
       rounds.play(rival, 1, "install-shelter", buy("MYS", "shelter"))
       rounds.play(rival, 1, "install-complex", buy("MYS", "industry"))
       rounds.play(rival, 1, "buy-nuke", Obj("type" -> "purchase", "item" -> "nuke"))
-      rounds.play(owner, 1, "buy-tanks", buy("SGP", "tanks"))
-      rounds.play(owner, 1, "capture", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks"))
+      rounds.play(owner, 1, "buy-soldiers", buy("SGP", "soldiers"))
+      rounds.play(owner, 1, "capture", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "soldiers"))
       val reopened = new Rounds(db, game, now, 60_000)
       val installed = reopened.lobby(rival)("round")
       assert(installed("hyperloopEnabled").bool)
@@ -997,6 +1016,7 @@ final class ServerSuite extends FunSuite:
       rounds.reserve(defender, 1, Some("THA"))
       rounds.manage(owner, 1, "start", 30, "")
       db.update("UPDATE rounds SET state = json_set(state, '$.shelterSeed', ?) WHERE id = 1", "pilot")
+      rounds.play(defender, 1, "garrison-thailand", Obj("type" -> "purchase", "country" -> "THA", "item" -> "soldiers"))
       rounds.play(defender, 1, "claim-malaysia", Obj("type" -> "move", "from" -> "THA", "to" -> "MYS", "army" -> "soldiers"))
       time += 60_000
       assert(rounds.tick())
@@ -1095,7 +1115,8 @@ final class ServerSuite extends FunSuite:
       assertEquals(mounted("treasuryHistory").arr.count(_("amount").num.toLong == -30_000_000_000L), 2)
 
       status(409)(rounds.play(owner, 1, "unscouted", fire("IND", "country", 1)))
-      db.update("""UPDATE rounds SET state = json_set(state, '$.players[0].match.territories.CHN.owned', json('true'))
+      db.update("""UPDATE rounds SET state = json_set(state, '$.players[0].match.territories.CHN.owned', json('true'),
+        '$.players[0].match.territories.CHN.soldiers', 1)
         WHERE id = 1""")
       assert(view(owner)("countryContacts").obj.contains("NPL"))
       for (defender, country) <- Vector(india -> "IND", myanmar -> "MMR"); number <- 1 to 4 do
@@ -1153,7 +1174,7 @@ final class ServerSuite extends FunSuite:
     assert(gunnerAfter.events.exists(_.title == "Railgun shot at Malaysia canceled"))
   }
 
-  test("attack only can inflict losses while occupation transfers the country, assets and income") {
+  test("losing the last Soldiers army neutralizes a country and leaves stationary structures for occupation") {
     var time = 1_000_000L
     val now = () => time
     Using.resource(new Database(":memory:")) { db =>
@@ -1165,24 +1186,33 @@ final class ServerSuite extends FunSuite:
       rounds.reserve(rival, 1, Some("MYS"))
       rounds.manage(owner, 1, "start", 30, "")
       rounds.play(rival, 1, "complex", Obj("type" -> "purchase", "item" -> "industry", "country" -> "MYS"))
-      def order(action: String, to: String = "MYS") = Obj("type" -> action, "from" -> "SGP", "to" -> to, "army" -> "soldiers")
-      status(409)(rounds.play(owner, 1, "raid-neutral", order("raid", "IDN")))
-      rounds.play(owner, 1, "raid-malaysia", order("raid"))
+      rounds.play(rival, 1, "stationary-air-defense", Obj("type" -> "purchase", "item" -> "aaa", "country" -> "MYS"))
+      rounds.play(owner, 1, "tank", Obj("type" -> "purchase", "item" -> "tanks", "country" -> "SGP"))
+      def order(action: String, army: String) = Obj("type" -> action, "from" -> "SGP", "to" -> "MYS", "army" -> army)
+      status(409)(rounds.play(owner, 1, "tank-cannot-occupy", order("attack", "tanks")))
+      rounds.play(owner, 1, "raid-malaysia", order("raid", "tanks"))
       time += 60_000
       assert(rounds.tick())
       val afterRaid = rounds.lobby(rival)("round")
-      assertEquals(afterRaid("owners")("MYS").str, "Rival")
+      assert(!afterRaid("owners").obj.contains("MYS"))
       assertEquals(afterRaid("match")("territories")("MYS")("soldiers").num.toInt, 0)
-      assert(afterRaid("match")("territories")("MYS")("industry").bool)
-      assertEquals(afterRaid("treasuryHistory")(0)("amount").num.toLong, 1_000_000_000L)
-      assertEquals(rounds.lobby(owner)("round")("match")("territories")("SGP")("soldiers").num.toInt, 1)
-      rounds.play(owner, 1, "occupy-malaysia", order("attack"))
+      assertEquals(afterRaid("treasuryHistory")(0)("amount").num.toLong, 0L)
+      val reopened = new Rounds(db, new Game(data), now, 60_000)
+      val scout = reopened.lobby(owner)("round")
+      assertEquals(scout("match")("territories")("SGP")("tanks").num.toInt, 1)
+      assertEquals(scout("garrisons")("MYS").num.toInt, 0)
+      assert(scout("countryContacts")("MYS")("industry").bool)
+      assert(scout("countryContacts")("MYS")("airDefense").bool)
+      status(409)(reopened.play(rival, 1, "cannot-buy-on-vacant-country", Obj("type" -> "purchase", "item" -> "soldiers", "country" -> "MYS")))
+      reopened.play(owner, 1, "keep-home-garrison", Obj("type" -> "purchase", "item" -> "soldiers", "country" -> "SGP"))
+      reopened.play(owner, 1, "occupy-malaysia", order("move", "soldiers"))
       time += 60_000
       assert(rounds.tick())
       val occupied = rounds.lobby(owner)("round")
       assertEquals(occupied("owners")("MYS").str, "Owner")
       assertEquals(occupied("match")("territories")("MYS")("soldiers").num.toInt, 1)
       assert(occupied("match")("territories")("MYS")("industry").bool)
+      assert(occupied("match")("territories")("MYS")("airDefense").bool)
       assertEquals(occupied("treasuryHistory")(0)("amount").num.toLong, 1_500_000_000L)
     }
   }
@@ -1208,6 +1238,7 @@ final class ServerSuite extends FunSuite:
       assert(!snapshot("match")("commander")("automatic").bool)
       assertEquals(snapshot("treasuryHistory")(0)("amount").num.toLong, -100_000_000L)
       assert(rounds.lobby(rival)("round")("commanderProposals").arr.isEmpty)
+      rounds.play(owner, 1, "keep-commander-garrison", Obj("type" -> "purchase", "item" -> "soldiers", "country" -> "SGP"))
       val proposal = snapshot("commanderProposals")(0)("id").str
       val accept = Obj("type" -> "commander-accept", "proposal" -> proposal)
       rounds.play(owner, 1, "choose-proposal", accept)
@@ -1219,10 +1250,10 @@ final class ServerSuite extends FunSuite:
       assert(rounds.tick())
       assertEquals(snapshot("owners").obj.iterator.count(_._2.str == "Owner"), 2)
 
-      val territories = snapshot("match")("territories").obj.iterator.collect { case (id, value) if value("owned").bool => id }.toVector
-      territories.foreach { id =>
-        db.update("UPDATE rounds SET state = json_set(state, ?, 0) WHERE id = 1", s"$$.players[0].match.territories.$id.soldiers")
-      }
+      val territories = snapshot("match")("territories").obj.iterator.collect { case (id, value) if value("owned").bool => id }.toSet
+      val nearby = territories.flatMap(data.maps("world")) -- territories
+      val defended = Obj.from(nearby.iterator.map(id => id -> ujson.Num(4)))
+      db.update("UPDATE rounds SET state = json_set(state, '$.garrisons', json(?)) WHERE id = 1", ujson.write(defended))
       rounds.play(owner, 1, "tight-budget", settings(1_000_000_000L, 3))
       time += 60_000
       assert(rounds.tick())

@@ -16,13 +16,14 @@ export function visibleAssets(id: CountryId, match: Match<string> | null, contac
   const territory = match?.territories[id];
   const friendly = territory?.owned ? territory : undefined;
   const scouted = friendly ? undefined : contacts?.land[id];
+  const installed = friendly ?? scouted ?? (contacts ? undefined : territory);
   const assets: Asset[] = [];
   for (const kind of units) {
     const count = friendly ? (kind === 'fighter' || kind === 'ac130' ? friendly.aircraft?.[kind]?.length : friendly[kind]) : scouted?.units[kind];
     if (count) assets.push({ glyph: kind, name: normalCatalog[kind].name, count });
   }
   for (const kind of structures) {
-    if (!friendly?.[kind] && !scouted?.[kind]) continue;
+    if (!installed?.[kind]) continue;
     const glyph = kind === 'airDefense' ? 'aaa' : kind;
     const item = glyph === 'industry' || glyph === 'aaa' ? normalCatalog[glyph] : richCatalog[glyph];
     assets.push({ glyph, name: item.name, count: 1 });

@@ -65,6 +65,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   let connectionStatus = 'Connecting';
   let board: ReturnType<typeof mountRoundBoard> | null = null;
   let boardMap: MapId | null = null;
+  let pendingShopItem = '';
   let picker: ReturnType<typeof mountLobbyPicker> | null = null;
   let pickerKey = '';
   let tickTimer: ReturnType<typeof setInterval> | null = null;
@@ -233,6 +234,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         boardMap = round.map;
       }
       board.update(round, lobby.yourCountry);
+      if (pendingShopItem && board.openShop(pendingShopItem)) pendingShopItem = '';
     }
   }
 
@@ -522,10 +524,20 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   });
 
   return {
+    openShop(item: string) {
+      pendingShopItem = item;
+      if (lobby?.round.phase === 'running' && board?.openShop(item)) pendingShopItem = '';
+      else {
+        if (account && lobby) alert(lobby.round.phase === 'running' && lobby.round.match
+          ? 'Hold a country with Soldiers to use its shop.' : 'Join a running round with a reserved country to buy this item.');
+        root.querySelector('h1')?.focus();
+      }
+    },
     setVisible(next: boolean) {
       if (visible === next) return;
       visible = next;
       if (!visible) {
+        pendingShopItem = '';
         disconnect();
         if (tickTimer) clearInterval(tickTimer);
         tickTimer = null;

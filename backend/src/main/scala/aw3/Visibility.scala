@@ -4,7 +4,7 @@ import ujson.{Num, Obj}
 
 private[aw3] final class RoundVisibility(round: Round, accountId: Long, data: GameData):
   val viewer: Option[MatchState] = round.players.find(_.accountId == accountId).map(_.state)
-  private val owned = viewer.toVector.flatMap(_.territories.iterator.collect { case (id, territory) if territory.owned => id }).toSet
+  private val owned = viewer.toVector.flatMap(_.territories.iterator.collect { case (id, territory) if territory.occupied => id }).toSet
   private val fleetZones = viewer.fold(Set.empty[String])(_.fleet.keySet)
 
   lazy val land: Set[String] = owned ++ fleetZones ++ owned.flatMap(data.maps(round.map))
@@ -12,14 +12,21 @@ private[aw3] final class RoundVisibility(round: Round, accountId: Long, data: Ga
     val origins = fleetZones ++ owned.filter(data.seaNeighbors(round.map, _).nonEmpty)
     origins ++ origins.flatMap(data.seaNeighbors(round.map, _))
 
-  def countryContacts: Obj = Obj.from(round.ownership.iterator.collect {
-    case (country, player) if player.accountId != accountId && land.contains(country) =>
+  def countryContacts: Obj =
+    val rivals = round.ownership.iterator.collect { case (country, player) if player.accountId != accountId && land.contains(country) =>
       val territory = player.state.territories(country)
       val ground = data.groundStats.keysIterator.map(kind => kind -> Num(territory.armies(kind)))
       val air = data.airSupport.keysIterator.map(kind => kind -> Num(territory.aircraft.getOrElse(kind, Vector.empty).size))
-      country -> Obj("units" -> Obj.from(ground ++ air), "industry" -> territory.industry, "airDefense" -> territory.airDefense,
-        "hyperloop" -> territory.hyperloop, "shelter" -> territory.shelter, "railgun" -> territory.railgun)
-  })
+      val encoded = territory.installations.encode
+      encoded("units") = Obj.from(ground ++ air)
+      country -> encoded
+    }
+    val vacant = round.unoccupiedInstallations.iterator.collect { case (country, assets) if land.contains(country) =>
+      val encoded = assets.encode
+      encoded("units") = Obj.from((data.groundStats.keysIterator ++ data.airSupport.keysIterator).map(_ -> Num(0)))
+      country -> encoded
+    }
+    Obj.from(rivals ++ vacant)
 
   def garrisons: Obj =
     val occupied = round.ownership.keySet ++ round.ruined

@@ -135,8 +135,9 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       if (ruined.has(id)) return false;
       if (id === 'TUR' && !round?.match?.territories[id]?.owned && !round?.match?.inventory?.europePass) return false;
       if (army === 'tanks' && kind === 'sea' && !terrainRules[terrainAt(id)].tankSeaEntry) return false;
-      if (contestsRival(action)) return rivals.has(id);
-      if (army === 'artillery') return round?.match?.territories[id]?.owned;
+      if (action === 'attack') return rivals.has(id);
+      if (action === 'raid') return rivals.has(id) || (round?.garrisons[id] ?? 0) > 0;
+      if (army && army !== 'soldiers') return round?.match?.territories[id]?.owned;
       return !rivals.has(id);
     }).map(({ id, kind }) => ({ id, description: kind }));
   }
@@ -152,6 +153,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         const ready = match.territories[origin].aircraft?.[army]?.filter(day => day <= match.day).length ?? 0;
         return ready > match.orders.filter(order => order.from === origin && order.army === army).length;
       }
+      if (action === 'attack' && army !== 'soldiers') return false;
       if (action === 'support' && army !== 'artillery' || contestsRival(action) && army === 'artillery') return false;
       return availableArmies(match, origin, army) > 0;
     });
@@ -159,6 +161,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const item = normalCatalog[army].name;
       if (isAircraft(army)) return action === 'defend' ? `${item} (intercept)` : `${item} (+${airSupport[army].strength} support)`;
       return army === 'artillery' ? `${item} (+${artillerySupport.strength} support, ${groundStats[army].defense} defense)`
+        : army === 'soldiers' ? `${item} (occupies territory)`
         : `${item} (${groundStats[army].attack} attack, ${groundStats[army].defense} defense)`;
     };
     form.querySelector<HTMLSelectElement>('[name="army"]')!.innerHTML = available.length
@@ -177,7 +180,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const stale = previous !== undefined && !choices.some(link => link.id === previous);
       destination.innerHTML = choices.length ? (stale ? '<option value="" selected disabled>Choose a new destination</option>' : '') + choices.map(link =>
         `<option value="${link.id}" ${link.id === previous ? 'selected' : ''}>${name(link.id)} (${link.description})</option>`).join('')
-        : `<option value="">${action === 'support' ? 'No eligible country in range' : contestsRival(action) ? 'No linked rival' : 'No open route'}</option>`;
+        : `<option value="">${action === 'support' ? 'No eligible country in range' : action === 'attack' ? 'No linked rival' : action === 'raid' ? 'No linked rival or neutral garrison' : 'No open route'}</option>`;
     }
     destination.disabled = defending;
     destination.closest('label')!.hidden = defending;
@@ -199,7 +202,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       const outcome = action === 'raid' ? 'A win removes one defending ground army and your army returns.' : 'A win moves your army in and transfers control.';
       preview.textContent = target
         ? `${outcome} Attack strength ${groundStats[army].attack - (army === 'tanks' ? terrain.tankPenalty : 0)} before support.${terrain.defenseBonus ? ` Defenders get +${terrain.defenseBonus} from ${terrain.name.toLowerCase()} terrain.` : ''}`
-        : 'Choose a linked country held by another player.';
+        : action === 'raid' ? 'Choose a linked rival country or neutral garrison.' : 'Choose a linked country held by another player.';
     }
     else if (target && !round?.match?.territories[target]?.owned) {
       const garrison = round?.garrisons[target] ?? 0;
@@ -210,6 +213,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     }
     else preview.textContent = army === 'artillery' ? 'Artillery moves between countries you control.'
       : 'Moves to the selected country at the next day boundary.';
+    const match = round?.match;
+    if (army === 'soldiers' && match && (action === 'move' || contestsRival(action)) &&
+      (match.territories[selection].soldiers === 1 || availableArmies(match, selection, 'soldiers') === 1)) {
+      preview.textContent += ' If the last Soldiers army leaves or is lost, this country becomes neutral and the other stationed units are removed.';
+    }
   }
 
   function updatePurchaseForm(form: HTMLFormElement) {
@@ -241,10 +249,10 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     if (!round.match || !own || !territory) {
       const contact = round.countryContacts[selection];
       if (ruined.has(selection)) panel.innerHTML = heading + '<p class="country-detail">This country cannot be claimed or receive a land order.</p>';
-      else if (contact) panel.innerHTML = heading + `<section class="country-facts" aria-label="Scouted assets">${armies.map(kind =>
-        `<div><span>${normalCatalog[kind].name}</span><strong>${contact.units[kind]}</strong></div>`).join('')}
-        <div><span>Industrial Complex</span><strong>${contact.industry ? 'Active' : 'None'}</strong></div>
-        <div><span>Triple A guns</span><strong>${contact.airDefense ? 'Active' : 'None'}</strong></div>
+      else if (contact) panel.innerHTML = heading + `${owner ? '' : '<p class="country-detail">Stationary structures can be claimed by incoming Soldiers.</p>'}<section class="country-facts" aria-label="Scouted assets">${owner ? armies.map(kind =>
+        `<div><span>${normalCatalog[kind].name}</span><strong>${contact.units[kind]}</strong></div>`).join('') : ''}
+        ${contact.industry ? `<div><span>Industrial Complex</span><strong>${owner ? 'Active' : 'Unoccupied'}</strong></div>` : ''}
+        ${contact.airDefense ? `<div><span>Triple A guns</span><strong>${owner ? 'Active' : 'Unoccupied'}</strong></div>` : ''}
         ${contact.hyperloop ? '<div><span>Hyperloop Station</span><strong>Installed</strong></div>' : ''}
         ${contact.shelter ? '<div><span>Fallout Shelter</span><strong>Installed</strong></div>' : ''}
         ${contact.railgun ? '<div><span>Railgun Turret</span><strong>Installed</strong></div>' : ''}</section>`;
@@ -269,7 +277,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     }).join('');
 
     panel.innerHTML = `${heading}
-      <div class="country-facts"><div><span>Soldiers</span><strong>${territory.soldiers}</strong></div>
+      <div class="country-facts"><div><span>Occupying Soldiers</span><strong>${territory.soldiers}</strong></div>
         <div><span>Tanks</span><strong>${territory.tanks}</strong></div>
         <div><span>Artillery</span><strong>${territory.artillery ?? 0}</strong></div>
         <div><span>Industrial Complex</span><strong>${territory.industry ? 'Active' : 'Available slot'}</strong></div>
@@ -565,6 +573,31 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   });
 
   return {
+    openShop(item: string) {
+      if (!round?.match || round.phase !== 'running') return false;
+      if (Object.hasOwn(richCatalog, item)) {
+        richShop.open = true;
+        const field = richContent.querySelector<HTMLSelectElement>('[name="item"]')!;
+        field.value = item;
+        updateRichPurchase(field.form!);
+        field.focus();
+        return true;
+      }
+      if (item === 'nuke') {
+        inventory.open = true;
+        inventory.querySelector('summary')?.focus();
+        return true;
+      }
+      const held = selection && round.match.territories[selection]?.owned ? selection
+        : mapCountries(map).find(({ id }) => round?.match?.territories[id]?.owned)?.id;
+      if (!held || !Object.hasOwn(normalCatalog, item)) return false;
+      choose(held);
+      const field = panel.querySelector<HTMLSelectElement>('[name="item"]')!;
+      field.value = item;
+      updatePurchaseForm(field.form!);
+      field.focus();
+      return true;
+    },
     update(next: RoundView, home: CountryId | null) {
       if (round?.id === next.id && round.revision === next.revision) return;
       const newRound = round?.id !== next.id;

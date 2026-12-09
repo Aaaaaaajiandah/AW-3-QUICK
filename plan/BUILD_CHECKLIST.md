@@ -99,7 +99,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Terrain and neutral-garrison playtest.** Rugged terrain protects defending armies, reduces Tank attack, and blocks Tank landings by sea. Neutral garrisons persist casualties and can be challenged with a ground advance supported by Artillery, aircraft or a Battleship. Two verified browser players confirmed the blocked sea route, Nepal's persistent garrison loss, Bhutan's capture with Artillery support, and the $1B payout for two owned countries. This completes the Stage 4 checklist.
 
-**Occupation and attack-only orders.** Soldiers and Tanks can either occupy a rival country or attack and return. A server test verified that an attack-only win reduces the defending ground stack and leaves the country and its complex with the current owner. A subsequent occupation transferred both and changed the day's payout.
+**Occupation and stationary structures.** Tests verify that moving or losing the last Soldiers army neutralizes the country before payout. Tanks can attack, and Soldiers must occupy to take control. Stationary structures stay idle in vacated territory, survive reload, and activate for the next occupant.
 
 ## Stage 5 — Add rich items and late-game rules
 

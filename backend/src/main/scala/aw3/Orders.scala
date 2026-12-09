@@ -9,6 +9,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val owners = mutable.Map.from(initialOwners)
   private val ruined = mutable.Set.from(round.ruined)
   private val garrisons = mutable.Map.from(round.garrisons)
+  private val unoccupiedInstallations = mutable.Map.from(round.unoccupiedInstallations)
   private val orders = round.players.flatMap(player => player.state.orders.map(order => player.accountId -> order)).sortBy(_._2.id)
   private val support = orders.collect { case (id, order) if order.action == "support" => (id, order) }
   private val supportByTarget = support.groupMap((id, order) => (id, order.to))(_._2)
@@ -49,6 +50,29 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       guards.remove((id, country, army))
       available.remove((id, country, army))
     }
+
+  private def releaseWithoutSoldiers(country: String): Unit =
+    owners.get(country).foreach { controller =>
+      val territory = states(controller).territories(country)
+      if territory.soldiers == 0 then
+        val assets = territory.installations
+        if assets.nonEmpty then unoccupiedInstallations(country) = assets
+        clearCountry(controller, country)
+        owners.remove(country)
+        garrisons(country) = 0
+        val installations = if assets.nonEmpty then " Stationary structures stayed in place." else ""
+        val units = if territory.tanks > 0 || territory.artillery > 0 || territory.aircraft.nonEmpty then " The remaining stationed units were removed." else ""
+        report(controller, s"${game.data.label(country)} became neutral", s"The country lost its last Soldiers army.$installations$units")
+    }
+
+  private def occupyNeutral(attacker: Long, order: Order): Unit =
+    val moved = game.move(states(attacker), order, next.day, blocked = false)
+    states(attacker) = moved
+    unoccupiedInstallations.remove(order.to).foreach { assets =>
+      setTerritory(attacker, order.to, moved.territories(order.to).withInstallations(assets))
+    }
+    owners(order.to) = attacker
+    garrisons.remove(order.to)
 
   private def strike(attacker: Long, order: Order): Unit =
     val target = order.to
@@ -188,21 +212,22 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val terrainNote = if terrainDetails.isEmpty then "" else s" ${terrain.name} terrain: ${terrainDetails.mkString(", ")}."
     (strike, shield, s"Attack $strike vs defense $shield$bonus.$terrainNote")
 
-  private def advanceNeutral(attacker: Long, order: Order): Unit =
+  private def fightNeutral(attacker: Long, order: Order): Unit =
     val country = game.data.label(order.to)
     val count = garrisons.getOrElse(order.to, game.data.neutralGarrison)
-    val prior = states(attacker)
+    val raid = order.action == "raid"
     if count == 0 then
-      states(attacker) = game.move(prior, order, next.day, blocked = false)
-      owners(order.to) = attacker
-      garrisons.remove(order.to)
+      if raid then report(attacker, s"Attack on $country canceled", "No opposing garrison remained.")
+      else occupyNeutral(attacker, order)
     else
       val (strike, shield, score) = groundAttack(attacker, None, order, count * game.data.groundStats("soldiers").defense)
-      if strike > shield then
-        val state = states(attacker)
-        states(attacker) = game.move(state, order, next.day, blocked = false).copy(events = state.events)
-        owners(order.to) = attacker
-        garrisons.remove(order.to)
+      if strike > shield && raid then
+        garrisons(order.to) = count - 1
+        report(attacker, s"Attack only on $country resolved", s"$score One neutral garrison army was lost. Your army returned to its origin.")
+      else if strike > shield then
+        val events = states(attacker).events
+        occupyNeutral(attacker, order)
+        states(attacker) = states(attacker).copy(events = events)
         report(attacker, s"$country joined your command", s"$score The neutral garrison was defeated.")
       else
         removeArmy(attacker, order.from, order.army)
@@ -210,7 +235,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
           garrisons(order.to) = count - 1
           " One garrison unit was also lost."
         else ""
-        report(attacker, s"Advance into $country repelled", s"$score Your army was lost.$loss")
+        val title = if raid then s"Attack on $country repelled" else s"Advance into $country repelled"
+        report(attacker, title, s"$score Your army was lost.$loss")
 
   private def combat(attacker: Long, defender: Long, order: Order): Unit =
     val target = game.data.label(order.to)
@@ -229,12 +255,11 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       }
       val detail = s"$score $loss Your $armyLabel army returned to ${game.data.label(order.from)}."
       report(attacker, s"Attack only on $target resolved", detail)
-      report(defender, s"Attack only on $target resolved", s"$score $loss You still control $target.")
+      report(defender, s"Attack only on $target resolved", s"$score $loss")
     else if strike > shield then
       val prior = states(attacker)
       val moved = game.move(prior, order, next.day, blocked = false)
-      val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop,
-        shelter = defending.shelter, railgun = defending.railgun)
+      val captured = moved.territories(order.to).withInstallations(defending.installations)
       states(attacker) = moved.copy(territories = moved.territories.updated(order.to, captured),
         events = prior.events)
       clearCountry(defender, order.to)
@@ -249,7 +274,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         s" One defending ${game.data.catalog(defeated).name} army was also lost."
       }
       report(attacker, s"Attack on $target repelled", s"$score Your $armyLabel army was lost.$loss")
-      report(defender, s"$target held", s"$score The attacking army was lost.$loss")
+      report(defender, s"Attack on $target resolved", s"$score The attacking army was lost.$loss")
 
   private def execute(id: Long, order: Order): Unit =
     val key = (id, order.from, order.army)
@@ -263,17 +288,20 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       report(id, s"Order to $target canceled", "A Europe Pass is required to enter Türkiye.")
     else if !game.data.groundApproach(round.map, order) then
       report(id, s"Order to $target canceled", "Tanks cannot enter rugged terrain by sea.")
+    else if order.action == "attack" && order.army != "soldiers" then
+      report(id, s"Order to $target canceled", "Only Soldiers can occupy a country.")
     else
       available(key) = armies - 1
       val opponent = owners.get(order.to).filter(_ != id)
       if order.action == "attack" || order.action == "raid" then
         opponent match
           case Some(defender) => combat(id, defender, order)
+          case None if order.action == "raid" && !owners.contains(order.to) => fightNeutral(id, order)
           case None => report(id, s"Attack on $target canceled", "The destination no longer had a rival controller. Your army stayed at its origin.")
       else
-        if !owners.contains(order.to) && order.army != "artillery" then advanceNeutral(id, order)
+        if !owners.contains(order.to) && order.army == "soldiers" then fightNeutral(id, order)
         else
-          val blocked = opponent.nonEmpty || (order.army == "artillery" && !owners.get(order.to).contains(id))
+          val blocked = !owners.get(order.to).contains(id)
           states(id) = game.move(states(id), order, next.day, blocked)
 
   def resolve(): Round =
@@ -285,6 +313,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         case "icbm" => icbm(id, order)
         case "railgun" => railgun(id, order)
         case _ => ()
+      releaseWithoutSoldiers(order.from)
+      if order.to != order.from then releaseWithoutSoldiers(order.to)
     }
     support.foreach { (id, order) =>
       if !spentSupport.contains(order.id) then
@@ -292,4 +322,4 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),
-      ruined = ruined.toSet, garrisons = garrisons.toMap)
+      ruined = ruined.toSet, garrisons = garrisons.toMap, unoccupiedInstallations = unoccupiedInstallations.toMap)

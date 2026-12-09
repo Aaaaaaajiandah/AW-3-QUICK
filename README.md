@@ -2,7 +2,7 @@
 
 AW3 has a 2D practice game and shared multiplayer on the 200-entry World board or the 19-country Asia Pacific board. The main **Map** tab opens World. Use the map buttons to switch between separate practice saves. Practice uses a manual **Advance day** control. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
 
-The main **Shop** tab lists every item. Solo practice purchases are available for Soldiers, Tanks, Artillery, and Industrial Complexes. Select **Open multiplayer** to sign in or return to a shared round. In a running round, select an owned country to buy standard units, or open **Inventory** and **Rich shop** below the map for other purchases.
+The main **Shop** tab lists every item. Solo practice purchases are available for Soldiers, Tanks, Artillery, and Industrial Complexes. Select **Find in multiplayer** on an item to open its purchase controls once you join a running round. The controls show the price and any placement requirements. Items labeled **Coming in a later update** are catalog previews.
 
 ## Run the playtest
 
@@ -44,7 +44,9 @@ The $100M **ChatGPT** shop item unlocks the built-in **Auto-commander** panel. A
 
 Set `AW3_ENABLE_HYPERLOOP=true` before starting the server to enable $30B Hyperloop Stations in newly started rounds. Select an owned country to purchase one station there. The **Treasury ledger** shows the base payout multiplied by 1.1 for each active station, up to five. A captured station transfers with its country. If you control more than five stations after a capture, five count toward the payout.
 
-Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. **Occupy rival country** transfers control and the complex on a win. **Attack only** defeats up to one defending ground army on a win and returns the attacking army to its origin. A tie removes the attacking army and one defender. A weaker attack loses the attacking army. If another order captures the target first, the order resolves against the current rival controller or cancels if the target is friendly.
+Soldiers have 2 attack and 1 defense. A country needs at least one stationed Soldiers army to stay yours and pay income. **Occupy rival country** and neutral advances use Soldiers. Tanks have 3 attack and 2 defense and can use **Attack only** against rivals and neutral garrisons. A winning attack-only order defeats one defending ground army and returns the attacker to its origin. A tie removes the attacker and one defender. **Defend** adds 1 to a stationed army's defense for that resolution.
+
+When the last Soldiers army leaves or is lost, the country becomes neutral with no garrison. Its Industrial Complex, Triple A guns, Fallout Shelter, Hyperloop Station, and land Railgun Turret stay idle until Soldiers occupy it again. Other stationed ground units and aircraft are removed on abandonment. Fleets keep their sea positions.
 
 Neutral countries start with one garrison unit. **Move** into a neutral country to contest it, and check the route preview for garrison defense. Rugged terrain grants defenders +1, lowers Tank attack by 1, and blocks Tank landings by sea. A tie removes one garrison unit along with the attacking army.
 

@@ -6,10 +6,10 @@ export const OPENING_TREASURY = 5_000_000_000;
 export const DAILY_INCOME = 500_000_000;
 
 export const catalog = {
-  soldiers: { name: 'Soldiers', price: 500_000_000, description: 'A ground army that can move to and claim linked countries.' },
-  tanks: { name: 'Tanks', price: 1_000_000_000, description: 'An armored ground army that can move to and claim linked countries.' },
+  soldiers: { name: 'Soldiers', price: 500_000_000, description: 'Occupies linked countries. Keep at least one Soldiers army stationed to hold a country.' },
+  tanks: { name: 'Tanks', price: 1_000_000_000, description: 'Armored attack and defense. Moves between countries held by your Soldiers.' },
   artillery: { name: 'Artillery', price: 1_000_000_000, description: 'Supports a friendly attack from up to two board links away.' },
-  industry: { name: 'Industrial Complex', price: 2_000_000_000, description: 'Adds $500M per day. One complex per owned country.' },
+  industry: { name: 'Industrial Complex', price: 2_000_000_000, description: 'Stationary structure. Adds $500M per day while the country is occupied.' },
 } as const;
 
 export type ItemId = keyof typeof catalog;
@@ -58,6 +58,16 @@ export type Match<Kind = ArmyKind> = {
 
 const label = (id: CountryId) => countryById[id].name;
 
+const releasePracticeTerritory = (territory: Territory): Territory => ({ ...territory, owned: false,
+  soldiers: 0, tanks: 0, artillery: 0, aircraft: undefined });
+
+export function restorePracticeOccupation(match: Match): Match {
+  const outposts = Object.entries(match.territories).filter(([, territory]) => territory.owned && territory.soldiers === 0);
+  if (!outposts.length) return match;
+  return { ...match, territories: { ...match.territories, ...Object.fromEntries(outposts.map(([id, territory]) =>
+    [id, releasePracticeTerritory(territory)])) } };
+}
+
 export function startMatch(home: CountryId, map: MapId = practiceMap): Match {
   if (!hasCountry(map, home)) throw new Error('Choose an available starting country.');
   const territories = Object.fromEntries(mapCountries(map).map(({ id }) => [id, {
@@ -78,7 +88,7 @@ export function startMatch(home: CountryId, map: MapId = practiceMap): Match {
 
 export function dailyIncome(match: Pick<Match, 'territories'>) {
   return Object.values(match.territories).reduce((income, territory) => (
-    income + (territory.owned ? DAILY_INCOME * (1 + Number(territory.industry)) : 0)
+    income + (territory.owned && territory.soldiers > 0 ? DAILY_INCOME * (1 + Number(territory.industry)) : 0)
   ), 0);
 }
 
@@ -114,7 +124,7 @@ export function queueMove(match: Match, from: CountryId, to: CountryId, army: Ar
     throw new Error('There is no available army in this country.');
   }
   if (!neighbors(from, match.map).some(link => link.id === to)) throw new Error('Choose a linked destination.');
-  if (army === 'artillery' && !match.territories[to].owned) throw new Error('Artillery can only move between countries you control.');
+  if (army !== 'soldiers' && !match.territories[to].owned) throw new Error('Other armies can only move between countries you control.');
 
   return {
     ...match,
@@ -138,13 +148,17 @@ export function cancelOrder(match: Match, id: number): Match {
 export function resolveMove(match: Match, { from, to, army }: Order, day: number, blocked = false): Match {
   const origin = match.territories[from];
   const destination = match.territories[to];
+  if (!origin?.owned || !destination || (origin[army] ?? 0) < 1 || (army !== 'soldiers' && !destination.owned)) {
+    return { ...match, events: [{ day, title: `Movement to ${label(to)} canceled`, detail: 'The army or its destination is no longer available.' }, ...match.events] };
+  }
+  const abandoned = !blocked && army === 'soldiers' && origin.soldiers === 1;
   const territories = blocked ? match.territories : {
     ...match.territories,
-    [from]: { ...origin, [army]: (origin[army] ?? 0) - 1 },
+    [from]: abandoned ? releasePracticeTerritory(origin) : { ...origin, [army]: (origin[army] ?? 0) - 1 },
     [to]: { ...destination, owned: true, [army]: (destination[army] ?? 0) + 1 },
   };
   const title = blocked ? `Movement to ${label(to)} blocked` : destination.owned ? `Army arrived in ${label(to)}` : `${label(to)} joined your command`;
-  const detail = blocked ? `Your army stayed in ${label(from)}.` : `${catalog[army].name} moved from ${label(from)}.`;
+  const detail = blocked ? `Your army stayed in ${label(from)}.` : `${catalog[army].name} moved from ${label(from)}.${abandoned ? ' Its origin lost its garrison and became neutral. Stationary structures stayed in place.' : ''}`;
   return { ...match, territories, events: [{ day, title, detail }, ...match.events] };
 }
 

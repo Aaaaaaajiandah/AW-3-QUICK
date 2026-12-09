@@ -31,7 +31,8 @@ test('World matches the approved roster and provides a connected playable route 
     const destination = routes[0].id;
     const resolved = advanceDay(queueMove(match, id, destination, 'soldiers'));
     assert.equal(resolved.territories[destination].owned, true);
-    assert.equal(resolved.treasury, 6_000_000_000);
+    assert.equal(resolved.territories[id].owned, false);
+    assert.equal(resolved.treasury, 5_500_000_000);
   }
 });
 
