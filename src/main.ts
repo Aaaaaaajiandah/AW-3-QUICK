@@ -5,10 +5,12 @@ import {
 } from './game/rules.ts';
 import { normalCatalog } from './game/normal-shop.ts';
 import { richCatalog, type RichItemId } from './game/rich-shop.ts';
+import type { Movement } from './game/lobby.ts';
 import { icon, iconPaths } from './client/icons.ts';
 import { loadMap } from './client/map.ts';
 import { escapeHtml } from './client/dom.ts';
 import { mountMultiplayer } from './client/multiplayer.ts';
+import { createSceneGallery } from './client/cinematics.ts';
 
 type Screen = 'map' | 'shop' | 'activity' | 'multiplayer';
 type Draft = { origin: CountryId; army: ArmyKind; destination: CountryId | null };
@@ -51,7 +53,9 @@ let placement = selected;
 const verification = new URLSearchParams(location.hash.slice(1)).get('verify');
 let screen: Screen = verification !== null || location.hash === '#multiplayer' ? 'multiplayer' : 'map';
 if (verification !== null) history.replaceState(null, '', location.pathname + '#multiplayer');
-const multiplayer = mountMultiplayer(documentElement('multiplayer-screen'), verification);
+const gallery = createSceneGallery();
+document.querySelector('[data-preview-scenes]')!.addEventListener('click', () => gallery.open());
+const multiplayer = mountMultiplayer(documentElement('multiplayer-screen'), verification, gallery);
 let draft: Draft | null = null;
 let message = '';
 let atlas: Awaited<ReturnType<typeof loadMap>> | null = null;
@@ -276,9 +280,11 @@ function act(action: string) {
       break;
     case 'advance': {
       if (!match) break;
-      const next = advanceDay(match);
+      const movements: Movement[] = [];
+      const next = advanceDay(match, ({ from, to, army }) => movements.push({ from, to, unit: army, yours: true }));
       draft = null;
       save(next, `Day ${next.day}. ${money(next.treasury - match.treasury)} received.`);
+      atlas?.animateMovements(movements);
       break;
     }
     case 'cancel-draft':

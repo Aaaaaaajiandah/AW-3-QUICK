@@ -158,6 +158,8 @@ final class ServerSuite extends FunSuite:
         val view = rounds.lobby(owner)("round")
         assertEquals(view("day").num.toInt, 2)
         assertEquals(view("owners")("MYS").str, "Owner")
+        assertEquals(view("movements"), Arr(Obj("from" -> "SGP", "to" -> "MYS", "unit" -> "soldiers", "yours" -> true)))
+        assert(!rounds.lobby(wing)("round")("movements").arr.exists(move => move("from").str == "THA"))
         assert(!view("owners").obj.contains("SGP"))
         assert(view("countryContacts")("SGP")("industry").bool)
         assertEquals(view("match")("treasury").num.toLong, 3_500_000_000L)
@@ -1342,6 +1344,7 @@ final class ServerSuite extends FunSuite:
       assertEquals(orbital(second)("contacts")(0)("base").str, "SGP")
       assert(orbital(observer)("warnings").arr.isEmpty)
       assert(orbital(observer)("contacts").arr.isEmpty)
+      assert(view(first)("scenes").arr.isEmpty)
       val intercept = Obj("type" -> "orbital-intercept", "salvo" -> warning("id"))
       status(409)(rounds.play(owner, 1, "intercept-own-salvo", intercept))
       time += 5_000
@@ -1369,6 +1372,8 @@ final class ServerSuite extends FunSuite:
       assert(orbital(owner)("cannons").arr.isEmpty)
       assert(orbital(second)("warnings").arr.isEmpty)
       assertEquals(orbital(second)("interceptions")(0)("base").str, "SGP")
+      assertEquals(view(second)("scenes").arr.map(_("kind").str).toVector, Vector("intercept"))
+      assert(view(observer)("scenes").arr.isEmpty)
       status(409)(rounds.play(second, 1, "second-intercept", intercept))
       time += 5_000
       assert(!rounds.tick())
@@ -1386,6 +1391,8 @@ final class ServerSuite extends FunSuite:
       status(409)(rounds.play(first, 1, "expired-intercept", Obj("type" -> "orbital-intercept", "salvo" -> secondWarning("id"))))
       assert(!rounds.tick())
       assertEquals(view(first)("ruined").arr.map(_.str).toSet, Set("MYS", "NZL"))
+      assertEquals(view(first)("scenes").arr.filter(_("kind").str == "strike").map(_("country").str).toVector, Vector("MYS"))
+      assertEquals(view(owner)("scenes").arr.count(_("kind").str == "strike"), 2)
       assertEquals(cannon("phase").str, "reloading")
       status(409)(rounds.play(owner, 1, "fire-while-reloading", fire("MYS")))
       assert(view(first)("match")("recovery").obj.isEmpty)
@@ -1408,6 +1415,7 @@ final class ServerSuite extends FunSuite:
       assertEquals(recovered("income")("payout").num.toLong, data.dailyIncome)
       assertEquals(recovered("treasuryHistory").arr.count(_("amount").num.toLong == -300_000_000_000L), 1)
       assert(recovered("revivals").arr.isEmpty)
+      assertEquals(recovered("scenes").arr.map(_("kind").str).toVector, Vector("intercept", "strike", "revive"))
       time += 60_000
       assert(rounds.tick())
       assertEquals(cannon("charges").num.toInt, 1)

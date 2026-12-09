@@ -1,5 +1,6 @@
 import { hasCountry, mapCountries, mapCountry, neighbors, practiceMap, type CountryId, type LinkKind, type MapId } from '../game/board.ts';
 import type { Match } from '../game/rules.ts';
+import type { Movement } from '../game/lobby.ts';
 import { icon, iconPaths } from './icons.ts';
 import { assetPins, visibleAssets, type MapContacts } from './map-assets.ts';
 import { MapCamera } from './map-camera.ts';
@@ -8,6 +9,7 @@ import { globeView, orbitMarker, WorldGlobe } from './world-globe.ts';
 
 type Geometry = { id: string; path: string; disputed?: boolean };
 type Route = { from: CountryId; to: CountryId; kind: LinkKind; queued?: boolean };
+type MovingPin = { unit: keyof typeof iconPaths; from: CountryId; to: CountryId; arc: ReturnType<typeof globeRoute>; offset: number; yours: boolean };
 
 const viewBoxes = { 'asia-pacific': { width: 960, height: 600 }, world: { width: 1440, height: 720 } };
 const globeCenter = `cx="${globeView.width / 2}" cy="${globeView.height / 2}"`;
@@ -68,6 +70,10 @@ export class GameMap {
   private orbitPreview = false;
   private orbitalTime = 0;
   private frame = 0;
+  private movementFrame = 0;
+  private movementStarted = 0;
+  private moving: MovingPin[] = [];
+  private aimTargets: ReadonlySet<CountryId> | null = null;
   private shapes: SVGPathElement[] = [];
   private anchors = new Map<CountryId, ReturnType<typeof globeVector>>();
   private assets = new Map<CountryId, ReturnType<typeof visibleAssets>>();
@@ -104,6 +110,7 @@ export class GameMap {
       <g class="ocean-labels" aria-hidden="true">${ocean}</g>
       <g class="map-routes" aria-hidden="true"></g>
       <g class="map-assets" aria-hidden="true"></g>
+      <g class="map-movements" aria-hidden="true"></g>
       <g class="map-nodes">${mapCountries(map).map(country => {
         const [x, y] = project(map, country.at);
         const offset = map === 'world' ? worldLabels[country.id] : labels[country.id];
@@ -111,7 +118,7 @@ export class GameMap {
         this.anchors.set(country.id, globeVector(...country.at));
         const countryLabel = offset ? `<text class="map-label" x="${offset[0]}" y="${offset[1]}" aria-hidden="true">${mapLabel[country.id] ?? country.name}</text>` : '';
         const hit = map === 'world' ? (country.marker ? 6 : 4) : 12;
-        return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}${countryLabel}</g>`;
+        return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}${countryLabel}<svg class="map-reticle" x="-13" y="-13" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${iconPaths.crosshair}</svg></g>`;
       }).join('')}</g><g class="globe-orbits" aria-hidden="true"></g>`;
     this.nodes = [...this.svg.querySelectorAll<SVGElement>('.map-node')];
     this.camera = new MapCamera(svg, viewBoxes[map], () => this.cameraChanged());
@@ -217,6 +224,96 @@ export class GameMap {
   get canZoomIn() { return this.camera.canZoomIn; }
   get canZoomOut() { return this.camera.canZoomOut; }
   resetView() { this.camera.reset(); }
+
+  setAimTargets(targets: ReadonlySet<CountryId> | null) {
+    const previous = this.aimTargets;
+    this.aimTargets = targets;
+    this.svg.classList.toggle('map-aiming', targets !== null);
+    this.markAimTargets();
+    if (!targets?.size) return;
+    const choices = [...targets];
+    if (previous && choices.some(id => previous.has(id))) return;
+    const [first] = choices;
+    const view = this.camera.viewport;
+    const visible = choices.some(id => {
+      const point = this.position(id);
+      return point && point.x >= view.x && point.x <= view.x + view.width && point.y >= view.y && point.y <= view.y + view.height;
+    });
+    if (visible) return;
+    if (this.globeMode) {
+      this.globe.face(...mapCountry(this.map, first).at);
+      this.globeDirty = true;
+      this.scheduleFrame();
+    } else {
+      const point = this.position(first);
+      if (point) this.camera.reveal(point);
+    }
+  }
+
+  private markAimTargets() {
+    for (const element of this.svg.querySelectorAll<SVGElement>('[data-map-id]')) {
+      const id = element.dataset.mapId as CountryId;
+      const eligible = this.aimTargets?.has(id) ?? false;
+      element.classList.toggle('aim-target', eligible);
+      if (element.getAttribute('role') === 'button') {
+        const tab = this.aimTargets ? eligible : this.map !== 'world' || id === this.state?.selection || element.classList.contains('place-marker');
+        element.setAttribute('tabindex', tab ? '0' : '-1');
+      }
+    }
+  }
+
+  animateMovements(movements: Movement[]) {
+    if (!movements.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    cancelAnimationFrame(this.movementFrame);
+    this.movementStarted = performance.now();
+    this.moving = movements.flatMap(({ from, to, unit, yours }, index) => {
+      const start = this.anchors.get(from);
+      const end = this.anchors.get(to);
+      const glyph = unit === 'railgunBattleship' ? 'battleship' : unit;
+      if (!start || !end || !Object.hasOwn(iconPaths, glyph)) return [];
+      return [{ from, to, unit: glyph, arc: globeRoute(start, end), offset: index % 9 * 36, yours }];
+    });
+    const frame = (now: number) => {
+      if (!this.svg.isConnected) return;
+      this.drawMovements(now);
+      if (now - this.movementStarted < 1500) this.movementFrame = requestAnimationFrame(frame);
+    };
+    this.movementFrame = requestAnimationFrame(frame);
+  }
+
+  private drawMovements(now: number) {
+    const duration = 1140;
+    const elapsed = now - this.movementStarted;
+    const scale = this.camera.unitsPerPixel;
+    this.svg.querySelector('.map-movements')!.innerHTML = this.moving.map(movement => {
+      const time = (elapsed - movement.offset) / duration;
+      if (time < 0 || time > 1) return '';
+      const progress = time * time * (3 - 2 * time);
+      let x: number;
+      let y: number;
+      if (this.globeMode) {
+        const position = progress * (movement.arc.length - 1);
+        const index = Math.min(Math.floor(position), movement.arc.length - 2);
+        const start = movement.arc[index];
+        const end = movement.arc[index + 1];
+        const part = position - index;
+        const point = this.globe.project([start[0] + (end[0] - start[0]) * part, start[1] + (end[1] - start[1]) * part,
+          start[2] + (end[2] - start[2]) * part]);
+        if (point.depth < 0) return '';
+        ({ x, y } = point);
+      } else {
+        const [x1, y1] = project(this.map, mapCountry(this.map, movement.from).at);
+        const [x2, y2] = project(this.map, mapCountry(this.map, movement.to).at);
+        const width = viewBoxes[this.map].width;
+        const dx = x2 - x1;
+        const distance = this.map === 'world' && Math.abs(dx) > width / 2 ? dx - Math.sign(dx) * width : dx;
+        x = x1 + distance * progress;
+        if (this.map === 'world') x = (x + width) % width;
+        y = y1 + (y2 - y1) * progress;
+      }
+      return `<g class="${movement.yours ? 'owned' : 'rival'}" transform="translate(${x} ${y}) scale(${scale})" opacity="${Math.min(1, (1 - time) * 9)}"><circle r="13"/><svg x="-10" y="-10" width="20" height="20" viewBox="0 0 24 24"><use href="#${this.assetPrefix}-${movement.unit}"/></svg></g>`;
+    }).join('');
+  }
 
   private cameraChanged() {
     const detailed = this.camera.zoomLevel >= 1.7;
@@ -353,9 +450,9 @@ export class GameMap {
       element.classList.toggle('destination', origin !== null && connections.some(link => link.id === id));
       if (element.getAttribute('role') === 'button') {
         element.setAttribute('aria-pressed', String(id === selection));
-        if (this.map === 'world') element.setAttribute('tabindex', id === selection || element.classList.contains('place-marker') ? '0' : '-1');
       }
     }
+    this.markAimTargets();
 
     const routes = routeOrigin ? connections.map(({ id, kind }) => ({ from: routeOrigin, to: id, kind })) : [];
     const pendingRoutes = match?.orders.filter(order => order.from !== order.to).map(({ from, to, action }) => ({
@@ -376,7 +473,7 @@ export class GameMap {
   }
 }
 
-function fetchGeometry(asset: MapId | 'world-detail') {
+export function fetchGeometry(asset: MapId | 'world-detail') {
   const pending = geometryCache.get(asset);
   if (pending) return pending;
   const request = fetch(new URL(`../../public/${asset}.json`, import.meta.url)).then(response => {

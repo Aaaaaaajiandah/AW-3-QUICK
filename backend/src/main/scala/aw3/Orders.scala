@@ -5,6 +5,7 @@ import scala.collection.mutable
 private[aw3] final class DayOrders(round: Round, game: Game):
   private val next = round.copy(completedDays = round.completedDays + 1)
   private val states = mutable.Map.from(round.players.map(player => player.accountId -> player.state))
+  private val movements = Vector.newBuilder[Movement]
   private val initialOwners = round.ownership.view.mapValues(_.accountId).toMap
   private val owners = mutable.Map.from(initialOwners)
   private val ruined = mutable.Set.from(round.ruined)
@@ -31,6 +32,9 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private def report(id: Long, title: String, detail: String): Unit =
     val state = states(id)
     states(id) = state.copy(events = GameEvent(next.day, title, detail) +: state.events)
+
+  private def recordMovement(account: Long, order: Order, naval: Boolean = false): Unit =
+    movements += Movement(account, order.from, order.to, order.army, naval)
 
   private val naval = new NavalOrders(round, game.data, states, report)
 
@@ -79,6 +83,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     }
     owners(order.to) = attacker
     garrisons.remove(order.to)
+    recordMovement(attacker, order)
 
   private def strike(attacker: Long, order: Order): Unit =
     val target = order.to
@@ -271,6 +276,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         events = prior.events)
       clearCountry(defender, order.to)
       owners(order.to) = attacker
+      recordMovement(attacker, order)
       val industry = if defending.industry then " The Industrial Complex transferred with the country." else ""
       report(attacker, s"$target captured", s"$score Your $armyLabel army took control.$industry")
       report(defender, s"$target lost", s"$score Your defending armies were removed.$industry")
@@ -310,12 +316,13 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         else
           val blocked = !owners.get(order.to).contains(id)
           states(id) = game.move(states(id), order, next.day, blocked)
+          if !blocked then recordMovement(id, order)
 
   def resolve(): Round =
     orders.foreach { (id, order) =>
       order.action match
         case "move" | "attack" | "raid" => execute(id, order)
-        case "sail" | "engage" => naval.execute(id, order)
+        case "sail" | "engage" => if naval.execute(id, order) then recordMovement(id, order, naval = true)
         case "strike" => strike(id, order)
         case "icbm" => icbm(id, order)
         case "railgun" => railgun(id, order)
@@ -330,4 +337,4 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),
       ruined = ruined.toSet, garrisons = garrisons.toMap, unoccupiedInstallations = unoccupiedInstallations.toMap,
-      losses = losses.toMap, cannons = round.cannons.filter(cannon => cannons.contains(cannon.base)))
+      losses = losses.toMap, cannons = round.cannons.filter(cannon => cannons.contains(cannon.base)), movements = movements.result())

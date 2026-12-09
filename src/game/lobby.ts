@@ -1,7 +1,7 @@
 import type { CountryId, MapId } from './board.ts';
 import type { Match } from './rules.ts';
 import type { RoundArmy, RoundOrderItem } from './normal-shop.ts';
-import type { Fleet } from './sea.ts';
+import type { Fleet, Ship } from './sea.ts';
 
 export type IntroState = 'pending' | 'completed' | 'skipped';
 export type AccountRole = 'player' | 'admin' | 'owner';
@@ -24,6 +24,8 @@ export type AdminAccess = {
 };
 
 export type RoundPhase = 'lobby' | 'running' | 'paused' | 'ended';
+export type Movement = { from: CountryId; to: CountryId; unit: RoundArmy | Ship; yours: boolean };
+export type SceneCue = { id: string; kind: 'strike' | 'intercept' | 'revive'; country: CountryId };
 export type RoundAction = 'map' | 'start' | 'pause' | 'resume' | 'end' | 'new';
 export type RoundStanding = { rank: number; displayName: string; countries: number; treasury: number };
 export type RoundAudit = { action: RoundAction | 'time-limit'; actor: string; at: number };
@@ -50,6 +52,9 @@ export type RoundView = {
   dayMs: number;
   durationDays: number;
   activeMs: number;
+  completedDays: number;
+  movements: Movement[];
+  scenes: SceneCue[];
   orbital: OrbitalView;
   revivals: { country: CountryId; loss: number; qualified: boolean }[];
   owners: Partial<Record<CountryId, string>>;

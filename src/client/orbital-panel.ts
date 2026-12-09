@@ -47,9 +47,11 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
       const enabled = running && canFinish && charges > 0;
       first.disabled = !enabled;
       second.disabled = !enabled || charges < 2;
+      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-first"]')!.disabled = first.disabled;
+      form.querySelector<HTMLButtonElement>('[data-map-aim="orbital-second"]')!.disabled = second.disabled;
       for (const option of second.options) option.disabled = option.value !== '' && option.value === first.value;
       if (second.value === first.value || charges < 2) second.value = '';
-      form.querySelector('button')!.disabled = !enabled || !first.value;
+      form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = !enabled || !first.value;
       const selected = first.value ? 1 + Number(Boolean(second.value)) : 0;
       form.querySelector('[data-charge-cost]')!.textContent = !canFinish ? 'The round will end before the response window can close.' :
         selected && enabled ? `${selected} ${selected === 1 ? 'charge' : 'charges'} to fire · ${timeLabel(orbital.responseMs)} defender response window` : '';
@@ -97,7 +99,9 @@ export function mountOrbitalPanel(alerts: HTMLElement, consolePanel: HTMLDetails
         <input type="hidden" name="type" value="orbital-launch"><input type="hidden" name="cannon" value="${cannon.id}">
         ${cannon.dueAt !== null ? `<p class="account-detail">Locked targets · ${cannon.targets.map(name).join(', ')}</p>` : ''}
         <label>Target<select name="target" required><option value="">${targets.length ? 'Choose a rival country' : 'No rival countries'}</option>${choices}</select></label>
+        <button class="button secondary" type="button" data-map-aim="orbital-first">Aim first shot on map</button>
         <label>Second target<select name="secondTarget"><option value="">None</option>${choices}</select></label>
+        <button class="button secondary" type="button" data-map-aim="orbital-second">Aim second shot on map</button>
         <p class="account-detail" data-charge-cost></p><button class="button primary" type="submit" disabled>Review orbital strike</button>
       </form>`).join('');
       for (const form of content.querySelectorAll<HTMLFormElement>('form')) {

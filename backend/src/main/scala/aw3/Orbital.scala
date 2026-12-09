@@ -101,6 +101,7 @@ private[aw3] object Orbital:
     val updated = paid.copy(cannons = round.cannons.filterNot(_.id == cannon.id),
       interceptions = round.interceptions.filter(shot => shot.expiresAt > elapsed && shot.base != cannon.base) :+ marker)
     report(updated, participants, "Orbital cannon intercepted", s"The cannon above $label and all its pending strikes were removed.")
+      .recordScene(SceneCue(s"intercept-${salvo.id}", "intercept", cannon.base, participants))
 
   def baseLostDetail(cannon: OrbitalCannon, data: GameData): String =
     s"The base at ${data.label(cannon.base)} was lost. Any pending strikes were canceled."
@@ -139,6 +140,7 @@ private[aw3] object Orbital:
           losses = round.losses.updated(country, CountryLoss(salvoId, defender.accountId, defender.state.treasury)),
           players = round.players.map(p => if p.accountId == defender.accountId then p.copy(state = cleared) else p))
         report(updated, Set(attacker, target.defender), s"$label ruined", "Orbital Strike Cannon III destroyed the stationed units, shelter and other structures.")
+          .recordScene(SceneCue(s"strike-$salvoId-$country", "strike", country, Set(attacker, target.defender)))
 
   def view(round: Round, account: Long, land: Set[String], elapsed: Long): Obj =
     val owned = round.players.find(_.accountId == account).map(_.state.territories)

@@ -137,12 +137,15 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Exit check.** A player can buy, place and select a valid target for the same unit in both views and complete the order after switching back to 2D.
 
+**2D targeting and turn feedback.** The shared board has an explicit crosshair mode for targetable weapons and Rich shop placements. It highlights legal sites and targets, supports mouse, touch and keyboard selection, and leaves the selected order in its review form. Day resolution supplies actual unit movements for the map to animate without revealing unscouted routes. Practice uses the same movement animation. Motion follows the browser preference.
+
 ## Stage 7 — Ship four cutscenes
 
 - [ ] Approve storyboards, captions, sound, and reduced-motion alternatives for the first-account intro, orbital strike, orbital intercepted and country revive.
-- [ ] Produce cutscenes in a shared visual style with consistent map, camera, interface and audio assets. Include a clear skip action in each.
-- [ ] Trigger the intro after first account verification and save completed or skipped status. Verify login on a second browser respects that status.
-- [ ] Connect special scenes to committed match events only. Show pre-impact alerts separately during the orbital response window.
+- [x] Produce the four captioned sequences with the same globe and unit artwork, clear playback controls and a skip action. Include a public preview gallery and private round replays.
+- [ ] Finalize original audio and the cutscene asset inventory.
+- [x] Trigger the intro after first account verification and save completed or skipped status. Verify a new login respects that status.
+- [x] Connect special scenes to committed match events only. Show pre-impact alerts separately during the orbital response window.
 - [ ] Verify affected players see each resolved event once, with an event feed entry for missed scenes. Test skipping, reconnecting, slow media loads and reduced-motion mode.
 - [ ] Check transitions from each cinematic into the correct map state. Confirm the crater, protected target and revived country agree with the authoritative result.
 

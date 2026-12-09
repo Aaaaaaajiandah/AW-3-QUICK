@@ -25,3 +25,4 @@ private[aw3] object CountryRevive:
     round.copy(ruined = round.ruined - country, losses = round.losses - country, garrisons = round.garrisons - country,
       unoccupiedInstallations = round.unoccupiedInstallations - country,
       players = round.players.map(p => if p.accountId == player.accountId then p.copy(state = restored) else p))
+      .recordScene(SceneCue(s"revive-${loss.id}-$country", "revive", country, Set(player.accountId)))

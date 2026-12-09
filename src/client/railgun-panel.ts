@@ -20,7 +20,7 @@ export function mountRailgunPanel(root: HTMLDetailsElement, map: MapId, onTarget
       `<option value="${index + 1}">${index + 1}</option>`).join('') : '<option value="">Choose a target first</option>';
     if (target) count.value = String(Math.min(selected, target.count));
     count.disabled = !target;
-    root.querySelector<HTMLButtonElement>('button')!.disabled = !target;
+    root.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = !target;
     const preview = root.querySelector<HTMLElement>('[data-railgun-preview]')!;
     preview.textContent = target
       ? `${target.distance} ${target.distance === 1 ? 'map link' : 'map links'}. Resolves at the next day boundary.${round?.countryContacts[target.country]?.shelter ? ` Sheltered armies each have a ${shelterRules.railgun}% survival chance.` : ''}`
@@ -70,6 +70,7 @@ export function mountRailgunPanel(root: HTMLDetailsElement, map: MapId, onTarget
           <label>Firing position<select name="mount">${mounts.map(([id, label]) =>
             `<option value="${id}" ${id === previousMount ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
           <label>Ground stack<select name="target" required></select></label>
+          <button class="button secondary" type="button" data-map-aim="railgun">Aim railgun on map</button>
           <label>Armies to target<select name="count" required></select></label>
           <p class="account-detail" data-railgun-preview aria-live="polite"></p>
           <button class="button secondary" type="submit" disabled>Review railgun shot</button>
@@ -82,14 +83,6 @@ export function mountRailgunPanel(root: HTMLDetailsElement, map: MapId, onTarget
     },
     destinations() {
       return root.open && !root.hidden && targets.length ? new Set(targets.map(target => target.country)) : undefined;
-    },
-    selectCountry(country: CountryId) {
-      if (!root.open || root.hidden) return false;
-      const target = targets.find(choice => choice.country === country);
-      if (!target) return false;
-      select('target')!.value = targetValue(target);
-      updatePreview();
-      return true;
     },
   };
 }

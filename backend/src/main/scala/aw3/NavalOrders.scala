@@ -44,13 +44,17 @@ private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutab
         report(attacker, title, detail)
         report(defender, title, detail)
 
-  def execute(account: Long, order: Order): Unit =
+  def execute(account: Long, order: Order): Boolean =
     if !reserve(account, order) then
       report(account, s"Fleet order in ${data.zone(order.from)} canceled", "The assigned ship was unavailable.")
+      false
     else if order.action == "sail" then
       states(account) = states(account).changeShip(order.from, order.army, -1).changeShip(order.to, order.army, 1)
       report(account, s"${data.unitName(order.army)} arrived in ${data.zone(order.to)}", s"Sailed from ${data.zone(order.from)}.")
-    else engage(account, order)
+      true
+    else
+      engage(account, order)
+      false
 
   def useSupport(account: Long, target: String, orders: Vector[Order], spent: mutable.Set[Long]): Int =
     orders.find(order => data.shipStats.contains(order.army) && !spent.contains(order.id) && reserve(account, order)).fold(0) { order =>

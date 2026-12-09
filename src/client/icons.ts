@@ -26,6 +26,7 @@ const paths = {
   interceptor: '<path d="M12 3c2 3 4 6 4 9l-4 5-4-5c0-3 2-6 4-9Zm-4 7-4 5 4-1m8-4 4 5-4-1m-6 4-1 3m5-3 1 3"/>',
   flatMap: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zm6-2v14m6-12v14"/>',
   globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
+  crosshair: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>',
 } as const;
 
 export const iconPaths = paths;

@@ -10,11 +10,13 @@ final case class Round(id: Long, map: String, revision: Long, phase: String, day
     ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false,
     shelterSeed: String = "", unoccupiedInstallations: Map[String, Installations] = Map.empty,
     cannons: Vector[OrbitalCannon] = Vector.empty, interceptions: Vector[OrbitalInterception] = Vector.empty,
-    losses: Map[String, CountryLoss] = Map.empty):
+    losses: Map[String, CountryLoss] = Map.empty, movements: Vector[Movement] = Vector.empty,
+    scenes: Vector[SceneCue] = Vector.empty):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
     player.state.territories.iterator.collect { case (id, territory) if territory.occupied => id -> player }).toMap
+  def recordScene(scene: SceneCue): Round = copy(scenes = (scenes :+ scene).takeRight(40))
 
 final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long, enableHyperloop: Boolean = false):
   db.schema("""
@@ -90,6 +92,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "shelterSeed" -> round.shelterSeed,
     "cannons" -> Arr.from(round.cannons.map(_.encode)), "interceptions" -> Arr.from(round.interceptions.map(_.encode)),
     "losses" -> Obj.from(round.losses.iterator.map((country, loss) => country -> loss.encode)),
+    "movements" -> Arr.from(round.movements.map(_.encode)), "scenes" -> Arr.from(round.scenes.map(_.encode)),
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
       "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
   )
@@ -120,7 +123,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       json.get("hyperloopEnabled").exists(_.bool), json.get("shelterSeed").fold("")(_.str), installations,
       json.get("cannons").toVector.flatMap(_.arr.map(OrbitalCannon.decode)),
       json.get("interceptions").toVector.flatMap(_.arr.map(OrbitalInterception.decode)),
-      json.get("losses").fold(Map.empty[String, CountryLoss])(_.obj.iterator.map((country, loss) => country -> CountryLoss.decode(loss)).toMap))
+      json.get("losses").fold(Map.empty[String, CountryLoss])(_.obj.iterator.map((country, loss) => country -> CountryLoss.decode(loss)).toMap),
+      json.get("movements").toVector.flatMap(_.arr.map(Movement.decode)), json.get("scenes").toVector.flatMap(_.arr.map(SceneCue.decode)))
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -216,6 +220,10 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       "round" -> Obj(
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(elapsed),
+        "completedDays" -> round.completedDays,
+        "movements" -> Arr.from(round.movements.filter(move => move.owner == account.id ||
+          (!move.naval && visibility.land(move.from) && visibility.land(move.to))).take(80).map(_.view(account.id))),
+        "scenes" -> Arr.from(round.scenes.filter(_.recipients(account.id)).map(_.view)),
         "orbital" -> Orbital.view(round, account.id, visibility.land, elapsed),
         "revivals" -> CountryRevive.view(round, account.id, game.data.catalog("revive").price),
         "match" -> visibility.viewer.fold[Value](Null)(state => MatchState.encode(state.copy(events = state.events.take(30)))),

@@ -169,9 +169,13 @@ export function payDay(match: Match, day: number): Match {
   return { ...next, treasury: match.treasury + income, events: [payout, ...next.events] };
 }
 
-export function advanceDay(match: Match): Match {
+export function advanceDay(match: Match, onMove?: (order: Order) => void): Match {
   const day = match.day + 1;
-  const afterOrders = match.orders.reduce((current, order) => resolveMove(current, order, day), match);
+  const afterOrders = match.orders.reduce((current, order) => {
+    const next = resolveMove(current, order, day);
+    if (next.territories !== current.territories) onMove?.(order);
+    return next;
+  }, match);
   return payDay(afterOrders, day);
 }
 

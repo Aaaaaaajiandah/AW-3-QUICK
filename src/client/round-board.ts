@@ -24,6 +24,8 @@ const actionNames: Record<ArmyOrderAction, string> = {
 const contestsRival = (action: string | undefined) => action === 'attack' || action === 'raid';
 const orderNames: Record<RoundOrderAction, string> = { ...actionNames, sail: 'Sail', engage: 'Engage', strike: 'Strike', icbm: 'ICBM strike', railgun: 'Railgun shot' };
 const name = (id: CountryId) => countryById[id].name;
+const countryPlacements = new Set<RichItemId>(['hyperloop', 'shelter', 'railgun', 'orbital', 'revive']);
+type AimMode = { action: string; cannon?: string };
 
 export function mountRoundBoard(root: HTMLElement, map: MapId) {
   let selection: CountryId | null = null;
@@ -33,9 +35,11 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   let rivals = new Set<CountryId>();
   let ruined = new Set<CountryId>();
   let sight = new Set<CountryId>();
+  let aiming: AimMode | null = null;
 
   root.innerHTML = `<section class="orbital-warnings" aria-label="Orbital warnings"><p class="sr-only" role="status"></p><div></div></section><div class="game-layout shared-layout">
     <section class="map-panel" aria-label="Shared round map">
+      <div class="map-aim-toolbar" hidden><p role="status"></p><button class="button secondary" type="button" data-cancel-aim>Cancel aim</button></div>
       <div class="map-stage"><svg class="game-map" viewBox="0 0 960 600" aria-label="Interactive shared country map"></svg>
         <div class="map-tools" aria-label="Shared map controls">
           <button class="icon-button" type="button" data-round-zoom="in" aria-label="Zoom into selection" disabled>${icon('plus')}</button>
@@ -109,16 +113,19 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   const ledger = root.querySelector<HTMLDetailsElement>('.treasury-ledger')!;
   const transactions = ledger.querySelector<HTMLTableSectionElement>('tbody')!;
   const incomeCalculation = ledger.querySelector<HTMLElement>('[data-income-calculation]')!;
+  const aimToolbar = root.querySelector<HTMLElement>('.map-aim-toolbar')!;
+  const aimStatus = aimToolbar.querySelector('p')!;
 
   function mapSelection() {
     if (!round || !selection || !atlas) return;
     const action = fieldValue('type') as ArmyOrderAction | undefined;
     const army = fieldValue('army') as RoundArmy | undefined;
-    const railgunTargets = railgun.destinations();
+    const railgunTargets = aiming?.action === 'railgun' ? railgun.destinations() : undefined;
     const targets = railgunTargets ?? (action ? new Set(legalTargets(selection, action, army).map(link => link.id)) : undefined);
     svg.classList.toggle('railgun-aim', Boolean(railgunTargets));
     atlas.update(selection, round.match, action || railgunTargets ? selection : null, rivals, targets, ruined, sight,
       { land: round.countryContacts, sea: round.seaContacts, orbital: round.orbital });
+    refreshAim();
     updateZoomButtons();
   }
 
@@ -345,9 +352,33 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
           <option value="">Choose a target</option>${targets.map(({ id, name: label }) =>
             `<option value="${id}" ${id === selected ? 'selected' : ''}>${label}</option>`).join('')}
         </select></label>
+        <button class="button secondary" type="button" data-map-aim="nuke">Aim on map</button>
         <p class="account-detail">At the next day boundary, a successful strike ruins the country and destroys its structures. Ground armies in a Fallout Shelter can survive.</p>
         <button class="button primary" type="submit">Review strike</button>
       </form>` : running && count > queued ? '<p class="account-detail">No eligible rival countries.</p>' : ''}`;
+  }
+
+  function placementProblem(view: RoundView, id: CountryId | null, item: RichItemId, mount: string) {
+    if (!view.match) return 'Join the round to place items.';
+    if (item === 'revive') {
+      const claim = view.revivals.find(entry => entry.country === id);
+      if (!claim) return view.revivals.length ? 'Choose one of your ruined countries.' : 'You have no ruined countries with recorded losses.';
+      return claim.qualified ? '' : 'Your treasury was below the required balance when you lost this country.';
+    }
+    if (item === 'railgun' && mount === 'battleship') {
+      return id && availableShips(view.match, id, 'battleship') > 0 ? '' : 'Select waters with an available unmounted Battleship.';
+    }
+    const territory = id && view.match.territories[id];
+    if (item === 'hyperloop' && !view.hyperloopEnabled) return 'Disabled for this round.';
+    if (!territory?.owned || territory.soldiers < 1) return 'Select a country you control.';
+    if (item === 'shelter' && territory.shelter) return 'This country already has a Fallout Shelter.';
+    if (item === 'railgun' && territory.railgun) return 'This country already has a Railgun Turret.';
+    if (item === 'orbital' && view.orbital.cannons.some(cannon => cannon.base === id)) return 'This country already hosts an orbital cannon.';
+    if (item === 'orbital' && activeTime + view.orbital.chargeDays * view.dayMs + view.orbital.responseMs >= view.durationDays * view.dayMs)
+      return 'There is too little time left to charge a cannon.';
+    if (item === 'hyperloop' && territory.hyperloop) return 'This country already has a Hyperloop Station.';
+    if (item === 'hyperloop' && view.income && view.income.activeStations >= hyperloopLimit) return `Limit of ${hyperloopLimit} active stations reached.`;
+    return '';
   }
 
   function updateRichPurchase(form: HTMLFormElement) {
@@ -367,23 +398,21 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
     crater.disabled = item !== 'revive';
     crater.closest('label')!.hidden = crater.disabled;
     loss.disabled = crater.disabled;
-    const placedInCountry = item === 'hyperloop' || item === 'shelter' || item === 'railgun' || item === 'orbital';
-    place.disabled = !placedInCountry;
-    if (item === 'railgun' && mount.value === 'battleship') {
-      if (!selection || availableShips(match, selection, 'battleship') <= 0) problem = 'Select waters with an available unmounted Battleship.';
-      else placement = ` Mount in ${name(selection)} waters.`;
-    } else if (placedInCountry) {
-      const territory = selection && match.territories[selection];
-      if (item === 'hyperloop' && !round.hyperloopEnabled) problem = 'Disabled for this round.';
-      else if (!territory || !territory.owned) problem = 'Select a country you control.';
-      else if (item === 'shelter' && territory.shelter) problem = 'This country already has a Fallout Shelter.';
-      else if (item === 'railgun' && territory.railgun) problem = 'This country already has a Railgun Turret.';
-      else if (item === 'orbital' && round.orbital.cannons.some(cannon => cannon.base === selection)) problem = 'This country already hosts an orbital cannon.';
-      else if (item === 'orbital' && activeTime + round.orbital.chargeDays * round.dayMs + round.orbital.responseMs >= round.durationDays * round.dayMs)
-        problem = 'There is too little time left to charge a cannon.';
-      else if (item === 'hyperloop' && territory.hyperloop) problem = 'This country already has a Hyperloop Station.';
-      else if (item === 'hyperloop' && round.income && round.income.activeStations >= hyperloopLimit) problem = `Limit of ${hyperloopLimit} active stations reached.`;
-      else if (selection) placement = ` Placement in ${name(selection)}.`;
+    const needsSite = countryPlacements.has(item);
+    place.disabled = !needsSite;
+    const aim = form.querySelector<HTMLButtonElement>('[data-map-aim]')!;
+    aim.hidden = !needsSite;
+    aim.disabled = round.phase !== 'running';
+    aim.textContent = item === 'revive' ? 'Choose crater on map' : 'Place on map';
+    if (needsSite) {
+      problem = placementProblem(round, selection, item, mount.value);
+      if (item === 'revive') {
+        const claim = round.revivals.find(entry => entry.country === selection);
+        crater.value = claim?.country ?? '';
+        loss.value = claim ? String(claim.loss) : '';
+      }
+      if (!problem && selection) placement = item === 'revive' ? ` Restore ${name(selection)} with one Soldiers army.` :
+        item === 'railgun' && mount.value === 'battleship' ? ` Mount in ${name(selection)} waters.` : ` Placement in ${name(selection)}.`;
     } else if (item === 'europePass') {
       if (!hasCountry(map, 'TUR')) problem = 'Türkiye is outside this round’s map.';
       else if (match.inventory?.europePass) problem = 'You already have a pass for this round.';
@@ -391,21 +420,13 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       if (match.commander) problem = 'The auto-commander is already unlocked for this round.';
     } else if (item === 'interceptor') {
       problem = round.orbital.warnings.length ? 'Activate from the incoming strike warning above the map.' : 'Available only while you have an incoming strike warning.';
-    } else if (item === 'revive') {
-      const claim = round.revivals.find(entry => entry.country === selection);
-      crater.value = claim?.country ?? '';
-      loss.value = claim ? String(claim.loss) : '';
-      place.disabled = false;
-      if (!claim) problem = round.revivals.length ? 'Choose one of your ruined countries.' : 'You have no ruined countries with recorded losses.';
-      else if (!claim.qualified) problem = 'Your treasury was below the required balance when you lost this country.';
-      else placement = ` Restore ${name(claim.country)} with one Soldiers army.`;
     }
     if (!problem && round.phase !== 'running') problem = 'Purchases require a running round.';
     if (!problem && match.treasury < product.price) problem = 'Insufficient funds.';
     const preview = form.querySelector<HTMLElement>('[data-rich-preview]')!;
     const detail = `${product.description}${placement}${problem ? ` ${problem}` : ''}`;
     if (preview.textContent !== detail) preview.textContent = detail;
-    form.querySelector<HTMLButtonElement>('button')!.disabled = Boolean(problem);
+    form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = Boolean(problem);
   }
 
   function updateRecoveryCount(form: HTMLFormElement) {
@@ -473,6 +494,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         ${view.revivals.map(claim => `<option value="${claim.country}">${name(claim.country)}</option>`).join('')}
       </select></label>
       <p class="account-detail" data-rich-preview aria-live="polite"></p>
+      <button class="button secondary" type="button" data-map-aim="place" hidden>Place on map</button>
       <button class="button primary" type="submit" disabled>Buy rich item</button>
     </form>
     <p class="account-detail">ICBM · ${count} available · ${pending.length} queued${map === 'world' ? ` · Europe Pass ${match.inventory?.europePass ? 'active' : 'none'}` : ''}</p>
@@ -482,6 +504,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
         <option value="">Choose a target</option>${targets.map(({ value, label }) =>
           `<option value="${value}" ${value === previousTarget ? 'selected' : ''}>${label}</option>`).join('')}
       </select></label>
+      <button class="button secondary" type="button" data-map-aim="icbm">Aim ICBM on map</button>
       <p class="account-detail">A successful order removes the selected stack at the next day boundary.</p>
       <button class="button secondary" type="submit">Review ICBM order</button>
     </form>` : phase === 'running' && count > 0 ? '<p class="account-detail">No eligible scouted ground stacks.</p>' : ''}`;
@@ -523,8 +546,78 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       ${match.events.slice(0, 8).map(event => `<div class="log-row"><div><strong>${escapeHtml(event.title)}</strong><span>${escapeHtml(event.detail)}</span></div><span>Day ${event.day}</span></div>`).join('')}</section>`;
   }
 
+  function aimButton(mode: AimMode) {
+    const scope = mode.cannon ? root.querySelector(`[data-cannon="${mode.cannon}"]`) : root;
+    return scope?.querySelector<HTMLButtonElement>(`[data-map-aim="${mode.action}"]`) ?? null;
+  }
+
+  function aimChoices(mode: AimMode): { targets: Map<CountryId, string>; field?: HTMLSelectElement } | null {
+    const button = aimButton(mode);
+    const form = button?.form;
+    if (!form || button.disabled || button.hidden || !round || round.phase !== 'running') return null;
+    if (mode.action === 'place') {
+      const item = (form.elements.namedItem('item') as HTMLSelectElement).value as RichItemId;
+      const mount = (form.elements.namedItem('mount') as HTMLSelectElement).value;
+      if (!countryPlacements.has(item)) return null;
+      const targets = mapCountries(map).filter(({ id }) => !placementProblem(round!, id, item, mount));
+      return { targets: new Map(targets.map(({ id }) => [id, id])) };
+    }
+    const fieldName = mode.action === 'nuke' ? 'to' : mode.action === 'orbital-second' ? 'secondTarget' : 'target';
+    const field = form.querySelector<HTMLSelectElement>(`[name="${fieldName}"]`);
+    if (!field || field.disabled) return null;
+    const targets = new Map<CountryId, string>();
+    const preferred = field.value.split('/')[1];
+    for (const option of field.options) {
+      const [country, stack] = option.value.split('/');
+      if (!hasCountry(map, country) || option.disabled) continue;
+      if (!targets.has(country) || stack === preferred) targets.set(country, option.value);
+    }
+    return { targets, field };
+  }
+
+  function cancelAim(restoreFocus = false) {
+    const trigger = aiming && aimButton(aiming);
+    aiming = null;
+    aimToolbar.hidden = true;
+    atlas?.setAimTargets(null);
+    if (round && selection) mapSelection();
+    if (restoreFocus) trigger?.focus();
+  }
+
+  function refreshAim() {
+    if (!aiming) return;
+    const choices = aimChoices(aiming);
+    if (!choices) {
+      cancelAim();
+      return;
+    }
+    atlas?.setAimTargets(new Set(choices.targets.keys()));
+    aimStatus.textContent = choices.targets.size ? (aiming.action === 'place' ? 'Choose a highlighted place on the map.' :
+      'Choose a highlighted target on the map.') : 'No eligible countries for this action.';
+  }
+
   function chooseFromMap(id: CountryId) {
-    if (railgun.selectCountry(id)) return;
+    if (aiming) {
+      const mode = aiming;
+      const choices = aimChoices(mode);
+      const value = choices?.targets.get(id);
+      if (!choices || !value) {
+        aimStatus.textContent = `${name(id)} is outside the eligible area.`;
+        return;
+      }
+      cancelAim();
+      if (choices.field) {
+        choices.field.value = value;
+        choices.field.dispatchEvent(new Event('change', { bubbles: true }));
+        choices.field.focus();
+      } else {
+        choose(id);
+        const trigger = aimButton(mode);
+        const buy = trigger?.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+        (buy && !buy.disabled ? buy : trigger)?.focus();
+      }
+      return;
+    }
     const form = panel.querySelector<HTMLFormElement>('[data-order-form]');
     const action = fieldValue('type');
     const army = fieldValue('army') as RoundArmy | undefined;
@@ -568,7 +661,10 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   richContent.addEventListener('change', event => {
     const field = event.target;
     if (!(field instanceof HTMLSelectElement) || !field.form) return;
-    if (field.name === 'item' || field.name === 'mount') updateRichPurchase(field.form);
+    if (field.name === 'item' || field.name === 'mount') {
+      updateRichPurchase(field.form);
+      refreshAim();
+    }
     if (field.name === 'crater' && field.value) choose(field.value as CountryId);
     if (field.name === 'target' && field.value) choose(field.value.split('/')[0] as CountryId);
   });
@@ -592,6 +688,25 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
   });
   panel.addEventListener('click', event => {
     if ((event.target as Element).closest('[data-revive-shop]')) openRichShop('revive');
+  });
+  root.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-map-aim], [data-cancel-aim]');
+    if (!button) return;
+    if (!button.dataset.mapAim) {
+      cancelAim(true);
+      return;
+    }
+    aiming = { action: button.dataset.mapAim, cannon: button.closest<HTMLElement>('[data-cannon]')?.dataset.cannon };
+    aimToolbar.hidden = false;
+    if (atlas) mapSelection();
+    else refreshAim();
+    if (aiming) {
+      aimToolbar.scrollIntoView({ block: 'nearest' });
+      svg.focus({ preventScroll: true });
+    }
+  });
+  root.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && aiming) cancelAim(true);
   });
   search?.addEventListener('input', updateOptions);
   svg.addEventListener('mapviewchange', updateZoomButtons);
@@ -658,10 +773,13 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       atlas?.updateOrbitTime(activeMs);
       const item = richContent.querySelector<HTMLSelectElement>('[name="item"]');
       if (richShop.open && item?.value === 'orbital' && item.form) updateRichPurchase(item.form);
+      if (aiming?.action.startsWith('orbital')) refreshAim();
     },
     update(next: RoundView, home: CountryId | null) {
       if (round?.id === next.id && round.revision === next.revision) return;
       const newRound = round?.id !== next.id;
+      const dayAdvanced = round?.id === next.id && next.completedDays > round.completedDays;
+      if (newRound) cancelAim();
       round = next;
       activeTime = next.activeMs;
       rivals = new Set(Object.keys(next.owners).filter(id => !next.match?.territories[id as CountryId]?.owned) as CountryId[]);
@@ -680,6 +798,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       orbital.update(next, rivals);
       atlas?.updateOrbitTime(next.activeMs);
       mapSelection();
+      if (dayAdvanced) atlas?.animateMovements(next.movements);
     },
   };
 }

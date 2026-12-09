@@ -1,10 +1,11 @@
 import { countryById, mapNames, type CountryId, type MapId } from '../game/board.ts';
-import type { AccountAccess, AccountSession, AdminAccess, AdminAction, LobbySnapshot, RoundAction, RoundPhase } from '../game/lobby.ts';
+import type { AccountAccess, AccountSession, AdminAccess, AdminAction, LobbySnapshot, RoundAction, RoundPhase, SceneCue } from '../game/lobby.ts';
 import { richCatalog } from '../game/rich-shop.ts';
 import { escapeHtml, timeLabel } from './dom.ts';
 import { money } from '../game/rules.ts';
 import { mountLobbyPicker } from './lobby-picker.ts';
 import { mountRoundBoard } from './round-board.ts';
+import { mountScene, sceneNames, type createSceneGallery } from './cinematics.ts';
 
 type AccountResponse = { account: AccountSession | null };
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
@@ -38,7 +39,7 @@ const accessActions: Record<AdminAction | 'owner', string> = {
 };
 const freshLinkButton = '<button class="button secondary" type="button" data-account="fresh-link">Get fresh sign-in link</button>';
 
-export function mountMultiplayer(root: HTMLElement, verification: string | null) {
+export function mountMultiplayer(root: HTMLElement, verification: string | null, gallery: ReturnType<typeof createSceneGallery>) {
   let visible = false;
   let initialized = false;
   let ready = false;
@@ -60,10 +61,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   let tickTimer: ReturnType<typeof setInterval> | null = null;
   let receivedAt = 0;
   let adminKey = '';
+  let introPlayer: ReturnType<typeof mountScene> | null = null;
+  let resultPlayer: ReturnType<typeof mountScene> | null = null;
+  let pendingScenes: SceneCue[] = [];
 
   function alert(text: string) {
     status = text;
-    const output = root.querySelector<HTMLElement>('[role="status"]');
+    const output = root.querySelector<HTMLElement>('.account-feedback');
     if (output) output.textContent = text;
   }
 
@@ -94,11 +98,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   }
 
   function introView() {
-    return `${title('Your first round', `Welcome, ${escapeHtml(account!.displayName)}.`)}
-      <div class="account-card intro-card"><h2>Command briefing</h2>
-        <ol><li>Reserve a starting country in the lobby.</li><li>Earn income from the territory you hold.</li><li>Deploy armies and move along the board’s routes.</li></ol>
-        <div class="account-actions"><button class="button primary" type="button" data-account="complete">Enter lobby</button>
-        <button class="button secondary" type="button" data-account="skip">Skip briefing</button></div></div>`;
+    return '<h1 class="sr-only" tabindex="-1">AW3 intro</h1><div class="account-cinema" data-account-scene></div>';
   }
 
   function settingsView() {
@@ -119,7 +119,9 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       <div id="round-admin"></div>
       <div id="admin-invite" hidden></div>
       <div id="lobby-open"><p class="account-detail">Loading available countries…</p></div>
-      <div id="round-standings" hidden></div><div id="round-board" hidden></div>`;
+      <div id="round-standings" hidden></div><div id="round-board" hidden></div>
+      <details class="round-inventory" data-scene-history hidden><summary>Round cutscenes</summary><div class="round-inventory-content"></div></details>
+      <div class="live-cinema" data-result-scene hidden></div>`;
   }
 
   function adminView(access: AdminAccess) {
@@ -204,6 +206,16 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     const open = root.querySelector<HTMLElement>('#lobby-open')!;
     const game = root.querySelector<HTMLElement>('#round-board')!;
     const results = root.querySelector<HTMLElement>('#round-standings')!;
+    const sceneHistory = root.querySelector<HTMLDetailsElement>('[data-scene-history]')!;
+    const scenes = round.scenes ?? [];
+    const sceneKey = `${round.id}:${scenes.map(cue => cue.id).join(',')}`;
+    sceneHistory.hidden = scenes.length === 0;
+    if (sceneHistory.dataset.key !== sceneKey) {
+      sceneHistory.dataset.key = sceneKey;
+      sceneHistory.querySelector('.round-inventory-content')!.innerHTML = scenes.slice().reverse().map(cue =>
+        `<div class="log-row"><div><strong>${sceneNames[cue.kind]}</strong><span>${escapeHtml(countryById[cue.country].name)}</span></div>
+         <button class="button secondary" type="button" data-scene-replay="${escapeHtml(cue.id)}">Replay</button></div>`).join('');
+    }
     open.hidden = round.phase !== 'lobby';
     game.hidden = round.phase === 'lobby';
     results.hidden = round.phase !== 'ended';
@@ -229,6 +241,9 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   }
 
   function render(focus = false) {
+    introPlayer?.dispose();
+    introPlayer = null;
+    closeResultScene();
     let markup: string;
     if (!ready) markup = `${title('Multiplayer', 'Checking your session…')}`;
     else if (waiting) markup = waitingView(waiting);
@@ -243,10 +258,43 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
     pickerKey = '';
     adminKey = '';
     root.innerHTML = `${markup}<p class="account-feedback" role="status"></p>`;
+    if (visible) showIntro();
     alert(status);
     updateRound();
     updateInvite();
     if (focus && visible) root.querySelector('h1')?.focus({ preventScroll: true });
+  }
+
+  function showIntro() {
+    const slot = root.querySelector<HTMLElement>('[data-account-scene]');
+    if (!slot || introPlayer) return;
+    const finish = (state: 'completed' | 'skipped') => void run(null, async () => {
+      const result = await api<AccountResponse>('intro', { status: state });
+      account = result.account;
+      render(true);
+      connect();
+    });
+    introPlayer = mountScene(slot, { kind: 'intro' }, { finish: () => finish('completed'), skip: () => finish('skipped') });
+  }
+
+  function closeResultScene() {
+    resultPlayer?.dispose();
+    resultPlayer = null;
+    const slot = root.querySelector<HTMLElement>('[data-result-scene]');
+    if (slot) {
+      slot.hidden = true;
+      slot.replaceChildren();
+    }
+  }
+
+  function showResultScene() {
+    const slot = root.querySelector<HTMLElement>('[data-result-scene]');
+    if (!slot || !visible || resultPlayer || lobby?.round.orbital.warnings.some(warning => warning.eligible)) return;
+    const cue = pendingScenes.shift();
+    if (!cue) return;
+    const finish = () => { closeResultScene(); showResultScene(); };
+    slot.hidden = false;
+    resultPlayer = mountScene(slot, cue, { compact: true, skip: finish, onEnd: finish });
   }
 
   function disconnect() {
@@ -258,9 +306,20 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   function receive(next: LobbySnapshot) {
     if (lobby && (lobby.round.id > next.round.id || (lobby.round.id === next.round.id && lobby.round.revision > next.round.revision))) return;
     if (lobby && (lobby.round.id !== next.round.id || lobby.round.phase !== next.round.phase)) alert('');
+    if (lobby?.round.id === next.round.id) {
+      const known = new Set((lobby.round.scenes ?? []).map(cue => cue.id));
+      pendingScenes.push(...(next.round.scenes ?? []).filter(cue => !known.has(cue.id)));
+    } else {
+      pendingScenes = [];
+      closeResultScene();
+    }
     lobby = next;
     receivedAt = performance.now();
     updateRound();
+    if (lobby.round.orbital.warnings.some(warning => warning.eligible)) {
+      closeResultScene();
+      gallery.dismiss();
+    } else showResultScene();
   }
 
   function connect() {
@@ -443,6 +502,12 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
   });
 
   root.addEventListener('click', event => {
+    const replay = (event.target as Element).closest<HTMLButtonElement>('[data-scene-replay]');
+    if (replay) {
+      const cue = lobby?.round.scenes.find(scene => scene.id === replay.dataset.sceneReplay);
+      if (cue) gallery.open(cue);
+      return;
+    }
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-account], [data-admin-action], [data-round-admin], [data-round-cancel]');
     if (!button || busy) return;
     const adminAction = button.dataset.adminAction as AdminAction | undefined;
@@ -496,21 +561,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       case 'resend':
         if (waiting) void run(button, () => sendLink(waiting!, true));
         break;
-      case 'complete':
-      case 'skip':
-        void run(button, async () => {
-          const result = await api<AccountResponse>('intro', { status: button.dataset.account === 'skip' ? 'skipped' : 'completed' });
-          account = result.account;
-          render(true);
-          connect();
-        });
-        break;
       case 'logout':
         void run(button, async () => {
           await api('logout', {});
           disconnect();
           account = null;
           lobby = null;
+          pendingScenes = [];
           settings = false;
           adminAccess = null;
           signup = false;
@@ -538,6 +595,9 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       visible = next;
       if (!visible) {
         pendingShopItem = '';
+        introPlayer?.dispose();
+        introPlayer = null;
+        closeResultScene();
         disconnect();
         if (tickTimer) clearInterval(tickTimer);
         tickTimer = null;
@@ -548,6 +608,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         void loadAccount();
       } else {
         tickTimer = setInterval(updateClock, 1_000);
+        showIntro();
         updateRound();
         connect();
       }
