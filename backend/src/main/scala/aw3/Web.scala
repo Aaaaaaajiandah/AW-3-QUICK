@@ -100,11 +100,21 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
   private def roundCommand(body: Obj): Obj = text(body,"type") match
     case "purchase" if Game.inventoryItems.contains(text(body,"item")) =>
       Obj("type" -> "purchase", "item" -> text(body,"item"))
+    case "purchase" if text(body,"item") == "railgun" =>
+      val mount = text(body,"mount")
+      if mount != "country" && mount != "battleship" then throw RequestError(400, "Choose a Railgun Turret mount.")
+      Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> "railgun", "mount" -> mount)
     case "purchase" if data.countryShopItem(text(body,"item")) =>
       Obj("type" -> "purchase", "country" -> country(field(body,"country")), "item" -> text(body,"item"))
     case "strike" => Obj("type" -> "strike", "to" -> country(field(body,"to")))
     case "icbm" if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> "icbm", "to" -> country(field(body,"to")), "army" -> text(body,"army"))
+    case "railgun" if data.groundStats.contains(text(body,"army")) =>
+      val mount = text(body,"mount")
+      if mount != "country" && mount != "battleship" then throw RequestError(400, "Choose a Railgun Turret mount.")
+      Obj("type" -> "railgun", "from" -> country(field(body,"from")), "to" -> country(field(body,"to")),
+        "army" -> text(body,"army"), "mount" -> mount,
+        "count" -> jsonNumber(positive(field(body,"count"), "army count", data.railgun.maxArmies)))
     case "redeploy" if data.groundStats.contains(text(body,"army")) =>
       Obj("type" -> "redeploy", "country" -> country(field(body,"country")), "army" -> text(body,"army"),
         "count" -> jsonNumber(positive(field(body,"count"), "army count", Int.MaxValue)))

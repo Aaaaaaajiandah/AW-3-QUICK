@@ -10,7 +10,7 @@ private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutab
     (kind, count) <- ships
   yield (player.accountId, zone, kind) -> count)
 
-  private def reserve(account: Long, order: Order): Boolean =
+  def reserve(account: Long, order: Order): Boolean =
     val key = (account, order.from, order.army)
     val count = available.getOrElse(key, 0)
     if count == 0 then false
@@ -40,7 +40,7 @@ private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutab
         val outcome = if attack > defense then "The defending ship was lost."
           else if attack < defense then "The attacking ship was lost." else "Both ships were lost."
         val title = s"Fleet engagement in ${data.zone(zone)}"
-        val detail = s"${data.catalog(order.army).name} attack $attack vs ${data.catalog(target).name} defense $defense. $outcome"
+        val detail = s"${data.unitName(order.army)} attack $attack vs ${data.unitName(target)} defense $defense. $outcome"
         report(attacker, title, detail)
         report(defender, title, detail)
 
@@ -49,13 +49,13 @@ private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutab
       report(account, s"Fleet order in ${data.zone(order.from)} canceled", "The assigned ship was unavailable.")
     else if order.action == "sail" then
       states(account) = states(account).changeShip(order.from, order.army, -1).changeShip(order.to, order.army, 1)
-      report(account, s"${data.catalog(order.army).name} arrived in ${data.zone(order.to)}", s"Sailed from ${data.zone(order.from)}.")
+      report(account, s"${data.unitName(order.army)} arrived in ${data.zone(order.to)}", s"Sailed from ${data.zone(order.from)}.")
     else engage(account, order)
 
   def useSupport(account: Long, target: String, orders: Vector[Order], spent: mutable.Set[Long]): Int =
     orders.find(order => data.shipStats.contains(order.army) && !spent.contains(order.id) && reserve(account, order)).fold(0) { order =>
       spent += order.id
       val strength = data.shipStats(order.army).support
-      report(account, s"Battleship supported the attack on ${data.label(target)}", s"Naval support added $strength attack strength.")
+      report(account, s"${data.unitName(order.army)} supported the attack on ${data.label(target)}", s"Naval support added $strength attack strength.")
       strength
     }

@@ -1055,3 +1055,100 @@ final class ServerSuite extends FunSuite:
       reopened.play(defender, 1, "order-redeployed-tank", Obj("type" -> "defend", "from" -> "THA", "army" -> "tanks"))
     }
   }
+
+  test("railgun mounts enforce scouted range, share Battleship orders, and resolve at most four armies") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 120_000_000_000L))
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val india = accounts.session(Some(verified(accounts, "india@bsd48.org", "India"))).get
+      val myanmar = accounts.session(Some(verified(accounts, "myanmar@bsd48.org", "Myanmar"))).get
+      val nepal = accounts.session(Some(verified(accounts, "nepal@bsd48.org", "Nepal"))).get
+      for (account, country) <- Vector(owner -> "SGP", india -> "IND", myanmar -> "MMR", nepal -> "NPL") do
+        rounds.reserve(account, 1, Some(country))
+      rounds.manage(owner, 1, "start", 30, "")
+      db.update("UPDATE rounds SET state = json_set(state, '$.shelterSeed', ?) WHERE id = 1", "railgun-test")
+      def view(account: Account) = rounds.lobby(account)("round")
+      def buy(item: String, country: String, mount: String = "country") =
+        Obj("type" -> "purchase", "country" -> country, "item" -> item, "mount" -> mount)
+      def fire(to: String, mount: String, count: Int = 4) =
+        Obj("type" -> "railgun", "from" -> "SGP", "to" -> to, "mount" -> mount, "army" -> "soldiers", "count" -> count)
+      def sail(ship: String) = Obj("type" -> "sail", "from" -> "SGP", "to" -> "MYS", "army" -> ship)
+
+      status(409)(rounds.play(owner, 1, "foreign-turret", buy("railgun", "IND")))
+      status(409)(rounds.play(owner, 1, "no-battleship", buy("railgun", "SGP", "battleship")))
+      rounds.play(owner, 1, "buy-land-turret", buy("railgun", "SGP"))
+      status(409)(rounds.play(owner, 1, "duplicate-land-turret", buy("railgun", "SGP")))
+      rounds.play(owner, 1, "buy-battleship", buy("battleship", "SGP"))
+      rounds.play(owner, 1, "pre-mount-sail", sail("battleship"))
+      status(409)(rounds.play(owner, 1, "reserved-battleship", buy("railgun", "SGP", "battleship")))
+      val sailId = view(owner)("match")("orders")(0)("id")
+      rounds.play(owner, 1, "release-battleship", Obj("type" -> "cancel", "order" -> sailId))
+      rounds.play(owner, 1, "buy-naval-turret", buy("railgun", "SGP", "battleship"))
+      rounds.play(owner, 1, "buy-naval-turret", buy("railgun", "SGP", "battleship"))
+      val mounted = view(owner)
+      assertEquals(mounted("match")("fleet")("SGP"), Obj(Game.RailgunBattleship -> 1))
+      assertEquals(mounted("treasuryHistory")(0)("amount").num.toLong, -30_000_000_000L)
+      assertEquals(mounted("treasuryHistory").arr.count(_("amount").num.toLong == -30_000_000_000L), 2)
+
+      status(409)(rounds.play(owner, 1, "unscouted", fire("IND", "country", 1)))
+      db.update("""UPDATE rounds SET state = json_set(state, '$.players[0].match.territories.CHN.owned', json('true'))
+        WHERE id = 1""")
+      assert(view(owner)("countryContacts").obj.contains("NPL"))
+      for (defender, country) <- Vector(india -> "IND", myanmar -> "MMR"); number <- 1 to 4 do
+        rounds.play(defender, 1, s"reinforce-$number", buy("soldiers", country))
+      rounds.play(myanmar, 1, "place-shelter", buy("shelter", "MMR"))
+      rounds.play(myanmar, 1, "place-complex", buy("industry", "MMR"))
+      status(409)(rounds.play(owner, 1, "too-far-land", fire("NPL", "country", 1)))
+      status(409)(rounds.play(owner, 1, "too-far-at-sea", fire("IND", "battleship")))
+      status(409)(rounds.play(owner, 1, "over-cap", fire("IND", "country", 5)))
+      rounds.play(owner, 1, "fire-land", fire("IND", "country"))
+      status(409)(rounds.play(owner, 1, "second-land-shot", fire("IND", "country", 1)))
+      rounds.play(owner, 1, "fire-at-sea", fire("MMR", "battleship"))
+      status(409)(rounds.play(owner, 1, "second-naval-shot", fire("MMR", "battleship", 1)))
+      status(409)(rounds.play(owner, 1, "sail-while-assigned", sail(Game.RailgunBattleship)))
+      assertEquals(view(owner)("match")("orders").arr.map(_("count").num.toInt).toVector, Vector(4, 4))
+
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 90_000
+      val reopened = new Rounds(db, game, now, 60_000)
+      assert(!reopened.tick())
+      reopened.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(reopened.tick())
+      reopened.play(owner, 1, "fire-at-sea", fire("MMR", "battleship"))
+      assertEquals(view(india)("match")("territories")("IND")("soldiers").num.toInt, 1)
+      val defended = view(myanmar)("match")
+      assertEquals(defended("territories")("MMR")("soldiers").num.toInt, 3)
+      assert(defended("territories")("MMR")("industry").bool)
+      assert(defended("territories")("MMR")("shelter").bool)
+      assert(defended("recovery").obj.isEmpty)
+      assert(view(owner)("ruined").arr.isEmpty)
+
+      reopened.play(owner, 1, "sail-mounted-ship", sail(Game.RailgunBattleship))
+      time += 60_000
+      assert(reopened.tick())
+      assertEquals(view(owner)("match")("fleet")("MYS"), Obj(Game.RailgunBattleship -> 1))
+      assert(!view(owner)("match")("fleet").obj.contains("SGP"))
+    }
+  }
+
+  test("a sunk Railgun Battleship loses its pending shot") {
+    val game = new Game(data.copy(openingTreasury = 80_000_000_000L))
+    val ship = Game.RailgunBattleship
+    val gunner = game.mountRailgun(game.purchase(game.start("SGP", "world"), "SGP", "battleship"), "SGP")
+    val enemy = game.start("MYS", "world").changeShip("SGP", "battleship", 1)
+    val engage = game.queueFleet(enemy, Order(1, "SGP", "SGP", "battleship", "engage"))
+    val fire = game.queueRailgun(gunner, Order(2, "SGP", "MYS", ship, "railgun", Some("soldiers")), 1)
+    val round = Round(1, "world", 1, "running", 60_000, 30, 0, 0, Some(1_000_000L), 3,
+      Vector(Player(1, "Gunner", "SGP", fire), Player(2, "Defender", "MYS", engage)))
+    val resolved = new DayOrders(round, game).resolve()
+    val gunnerAfter = resolved.players(0).state
+    assert(gunnerAfter.ships("SGP").isEmpty)
+    assert(resolved.players(1).state.ships("SGP").isEmpty)
+    assertEquals(resolved.players(1).state.territories("MYS").soldiers, 1)
+    assert(gunnerAfter.events.exists(_.title == "Railgun shot at Malaysia canceled"))
+  }

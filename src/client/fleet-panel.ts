@@ -1,11 +1,11 @@
 import { countryById, type CountryId, type MapId } from '../game/board.ts';
 import type { RoundView } from '../game/lobby.ts';
-import { normalCatalog } from '../game/normal-shop.ts';
-import { seaNeighbors, shipStats, type Ship, type ShipCounts } from '../game/sea.ts';
+import { shipName } from '../game/normal-shop.ts';
+import { availableShips, seaNeighbors, shipStats, type Ship, type ShipCounts } from '../game/sea.ts';
 
 const ships = Object.keys(shipStats) as Ship[];
 const zoneName = (id: CountryId) => `${countryById[id].name} waters`;
-const roster = (counts: ShipCounts) => ships.filter(kind => counts[kind]).map(kind => `${counts[kind]} × ${normalCatalog[kind].name}`).join(' · ');
+const roster = (counts: ShipCounts) => ships.filter(kind => counts[kind]).map(kind => `${counts[kind]} × ${shipName(kind)}`).join(' · ');
 
 export function mountFleetPanel(root: HTMLElement, map: MapId) {
   let selection: CountryId | null = null;
@@ -55,18 +55,18 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
         root.replaceChildren();
         return;
       }
-      const fleet = next.match?.fleet?.[country] ?? {};
+      const match = next.match;
+      const fleet = match?.fleet?.[country] ?? {};
       const contacts = next.seaContacts[country] ?? {};
       const sight = next.visibility.sea.includes(country);
-      const ready = ships.filter(kind => (fleet[kind] ?? 0) >
-        (next.match?.orders.filter(order => order.from === country && order.army === kind).length ?? 0));
+      const ready = match ? ships.filter(kind => availableShips(match, country, kind) > 0) : [];
       root.innerHTML = `<h3>${zoneName(country)}</h3>
         <p class="account-detail">Your fleet: ${roster(fleet) || 'No ships'}<br>${sight ? `Visible contacts: ${roster(contacts) || 'None detected'}` : 'Unscouted waters'}</p>
         ${next.phase === 'running' && ready.length ? `<form class="account-form compact-form" data-form="round-command" data-fleet-form>
           <input type="hidden" name="from" value="${country}">
           <input type="hidden" name="to" value="${country}" disabled>
           <label>Available ship<select name="army">${ready.map(kind =>
-            `<option value="${kind}" ${kind === previous.ship ? 'selected' : ''}>${normalCatalog[kind].name}</option>`).join('')}</select></label>
+            `<option value="${kind}" ${kind === previous.ship ? 'selected' : ''}>${shipName(kind)}</option>`).join('')}</select></label>
           <label>Fleet order<select name="type"></select></label>
           <label>Sea destination<select name="to">${lanes.map(id =>
             `<option value="${id}" ${id === previous.to ? 'selected' : ''}>${zoneName(id)}</option>`).join('')}</select></label>

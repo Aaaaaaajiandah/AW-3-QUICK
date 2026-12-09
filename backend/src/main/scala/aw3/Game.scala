@@ -8,7 +8,7 @@ private[aw3] def jsonNumber(value: Long): Num = Num(value.toDouble)
 
 final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: Boolean, artillery: Int = 0,
     aircraft: Map[String, Vector[Int]] = Map.empty, airDefense: Boolean = false, hyperloop: Boolean = false,
-    shelter: Boolean = false):
+    shelter: Boolean = false, railgun: Boolean = false):
   def readyAircraft(kind: String, day: Int): Int = aircraft.getOrElse(kind, Vector.empty).count(_ <= day)
 
   def armies(army: String): Int = army match
@@ -21,12 +21,16 @@ final case class Territory(owned: Boolean, soldiers: Int, tanks: Int, industry: 
     case "tanks" => copy(tanks = tanks + amount)
     case "artillery" => copy(artillery = artillery + amount)
 
-final case class Order(id: Long, from: String, to: String, army: String, action: String = "move")
+final case class Order(id: Long, from: String, to: String, army: String, action: String = "move",
+    targetArmy: Option[String] = None, count: Int = 1)
 final case class GameEvent(day: Int, title: String, detail: String)
 final case class MatchState(version: Int, map: String, day: Int, treasury: Long, territories: Map[String, Territory],
     orders: Vector[Order], nextOrderId: Long, events: Vector[GameEvent], fleet: Map[String, Map[String, Int]] = Map.empty,
     nukes: Int = 0, icbms: Int = 0, europePass: Boolean = false, recovery: Map[String, Int] = Map.empty):
   def ships(zone: String): Map[String, Int] = fleet.getOrElse(zone, Map.empty)
+
+  def readyShips(zone: String, kind: String): Int =
+    ships(zone).getOrElse(kind, 0) - orders.count(order => order.from == zone && order.army == kind)
 
   def changeShip(zone: String, ship: String, delta: Int): MatchState =
     val current = ships(zone)
@@ -42,11 +46,12 @@ object MatchState:
         territory.obj.get("aircraft").fold(Map.empty[String, Vector[Int]])(_.obj.iterator.map { (kind, readiness) =>
           kind -> readiness.arr.iterator.map(_.num.toInt).toVector
         }.toMap), territory.obj.get("airDefense").exists(_.bool), territory.obj.get("hyperloop").exists(_.bool),
-        territory.obj.get("shelter").exists(_.bool))
+        territory.obj.get("shelter").exists(_.bool), territory.obj.get("railgun").exists(_.bool))
     }.toMap
     val orders = value("orders").arr.iterator.map(order =>
       Order(order("id").num.toLong, order("from").str, order("to").str, order("army").str,
-        order.obj.get("action").fold("move")(_.str))).toVector
+        order.obj.get("action").fold("move")(_.str), order.obj.get("targetArmy").map(_.str),
+        order.obj.get("count").fold(1)(_.num.toInt))).toVector
     val events = value("events").arr.iterator.map(event =>
       GameEvent(event("day").num.toInt, event("title").str, event("detail").str)).toVector
     val fleet = value.obj.get("fleet").fold(Map.empty[String, Map[String, Int]])(_.obj.iterator.map { (zone, ships) =>
@@ -69,10 +74,18 @@ object MatchState:
       if territory.airDefense then encoded("airDefense") = true
       if territory.hyperloop then encoded("hyperloop") = true
       if territory.shelter then encoded("shelter") = true
+      if territory.railgun then encoded("railgun") = true
       id -> encoded
     }),
-    "orders" -> Arr.from(state.orders.map(order => Obj("id" -> jsonNumber(order.id), "from" -> order.from, "to" -> order.to,
-      "army" -> order.army, "action" -> order.action))),
+    "orders" -> Arr.from(state.orders.map { order =>
+      val encoded = Obj("id" -> jsonNumber(order.id), "from" -> order.from, "to" -> order.to,
+        "army" -> order.army, "action" -> order.action)
+      order.targetArmy.foreach { army =>
+        encoded("targetArmy") = army
+        encoded("count") = order.count
+      }
+      encoded
+    }),
     "nextOrderId" -> jsonNumber(state.nextOrderId), "fleet" -> MatchState.encodeFleet(state.fleet),
     "inventory" -> Obj("nuke" -> state.nukes, "icbm" -> state.icbms, "europePass" -> state.europePass),
     "recovery" -> Obj.from(state.recovery.iterator.map((army, count) => army -> Num(count))),
@@ -87,24 +100,33 @@ final case class GroundStats(attack: Int, defense: Int)
 final case class ArtillerySupport(range: Int, strength: Int)
 final case class AirSupport(range: Int, strength: Int, restDays: Int)
 final case class ShipStats(attack: Int, defense: Int, submarineBonus: Int, support: Int)
+final case class RailgunRules(range: Int, maxArmies: Int)
 final case class TerrainRule(name: String, defenseBonus: Int, tankPenalty: Int, tankSeaEntry: Boolean)
 final case class GameData(maps: Map[String, Map[String, Set[String]]], countries: Map[String, String], catalog: Map[String, ShopItem],
     openingTreasury: Long, dailyIncome: Long, groundStats: Map[String, GroundStats], defendBonus: Int,
     artillerySupport: ArtillerySupport, airSupport: Map[String, AirSupport], seaRoutes: Map[String, Map[String, Set[String]]],
     shipStats: Map[String, ShipStats], terrain: Map[String, TerrainRule], neutralGarrison: Int,
-    groundSeaLinks: Map[String, Map[String, Set[String]]], hyperloopLimit: Int, shelter: ShelterRules):
+    groundSeaLinks: Map[String, Map[String, Set[String]]], hyperloopLimit: Int, shelter: ShelterRules,
+    railgun: RailgunRules):
   def hasCountry(map: String, id: String): Boolean = maps.get(map).exists(_.contains(id))
   def countryShopItem(item: String): Boolean =
-    item == "industry" || item == "aaa" || item == "hyperloop" || item == "shelter" || groundStats.contains(item) ||
-      airSupport.contains(item) || shipStats.contains(item)
+    item == "industry" || item == "aaa" || item == "hyperloop" || item == "shelter" || item == "railgun" ||
+      groundStats.contains(item) || airSupport.contains(item) || (catalog.contains(item) && shipStats.contains(item))
   def label(id: String): String = countries(id)
   def zone(id: String): String = s"${label(id)} waters"
+  def unitName(kind: String): String = if kind == Game.RailgunBattleship then "Railgun Battleship" else catalog(kind).name
   def seaNeighbors(map: String, id: String): Set[String] = seaRoutes(map).getOrElse(id, Set.empty)
   def groundApproach(map: String, order: Order): Boolean =
     order.army != "tanks" || terrain(order.to).tankSeaEntry || !groundSeaLinks(map)(order.from).contains(order.to)
 
   def canDetect(viewer: Option[MatchState], zone: String, kind: String): Boolean =
     kind != "submarines" || viewer.exists(_.ships(zone).contains("destroyers"))
+
+  def railgunInRange(map: String, order: Order): Boolean =
+    if order.army == Game.RailgunBattleship then
+      seaNeighbors(map, order.from).nonEmpty &&
+        (order.from == order.to || withinRange(map, order.from, order.to, railgun.range - 1))
+    else withinRange(map, order.from, order.to, railgun.range)
 
   def withinRange(map: String, origin: String, target: String, range: Int): Boolean =
     if origin == target then return false
@@ -140,11 +162,13 @@ object GameData:
     }.toMap
     val terrain = data("terrain").obj.iterator.map((country, kind) => country -> terrainRules(kind.str)).toMap
     val shelter = data("shelterRules")
+    val railgun = data("railgunRules")
     GameData(links("maps"), countries, catalog, data("openingTreasury").num.toLong, data("dailyIncome").num.toLong,
       ground, data("defendBonus").num.toInt, ArtillerySupport(support("range").num.toInt, support("strength").num.toInt),
       air, links("seaRoutes"), ships, terrain, data("neutralGarrison").num.toInt, links("groundSeaLinks"),
       data("hyperloopLimit").num.toInt, ShelterRules(shelter("capacity").num.toInt, shelter("nuke").num.toInt,
-        shelter("orbitalV1").num.toInt, shelter("railgun").num.toInt))
+        shelter("orbitalV1").num.toInt, shelter("railgun").num.toInt),
+      RailgunRules(railgun("range").num.toInt, railgun("maxArmies").num.toInt))
 
 final class Game(val data: GameData):
   def start(home: String, map: String): MatchState =
@@ -173,6 +197,9 @@ final class Game(val data: GameData):
       case "shelter" =>
         if territory.shelter then throw RequestError(409, "This country already has a Fallout Shelter.")
         state.copy(territories = state.territories.updated(country, territory.copy(shelter = true)))
+      case "railgun" =>
+        if territory.railgun then throw RequestError(409, "This country already has a Railgun Turret.")
+        state.copy(territories = state.territories.updated(country, territory.copy(railgun = true)))
       case "hyperloop" =>
         if !hyperloopEnabled then throw RequestError(409, "Hyperloop Stations are disabled for this round.")
         if territory.hyperloop then throw RequestError(409, "This country already has a Hyperloop Station.")
@@ -188,6 +215,12 @@ final class Game(val data: GameData):
       case _ => throw RequestError(409, "Choose an item that deploys in a country.")
     val detail = if ship then s"Deployed in ${data.zone(country)}." else s"Placed in ${data.label(country)}."
     completePurchase(updated, product, detail)
+
+  def mountRailgun(state: MatchState, zone: String): MatchState =
+    if state.readyShips(zone, "battleship") <= 0 then
+      throw RequestError(409, "Choose a sea zone with an available unmounted Battleship.")
+    val mounted = state.changeShip(zone, "battleship", -1).changeShip(zone, Game.RailgunBattleship, 1)
+    completePurchase(mounted, data.catalog("railgun"), s"Mounted on a Battleship in ${data.zone(zone)}.")
 
   def purchaseInventory(state: MatchState, item: String): MatchState =
     val updated = item match
@@ -233,12 +266,22 @@ final class Game(val data: GameData):
     addOrder(state, Order(orderId, target, target, army, "icbm"), "ICBM order queued",
       s"One ICBM reserved for the ${data.catalog(army).name} stack in ${data.label(target)}.")
 
+  def queueRailgun(state: MatchState, order: Order, targetArmies: Int): MatchState =
+    val ready = if order.army == Game.RailgunBattleship then state.readyShips(order.from, order.army) > 0
+      else state.territories.get(order.from).exists(territory => territory.owned && territory.railgun) &&
+        !state.orders.exists(existing => existing.from == order.from && existing.army == "railgun")
+    if !ready then throw RequestError(409, "Choose an available Railgun Turret.")
+    if !data.railgunInRange(state.map, order) then throw RequestError(409, s"Choose a country within ${data.railgun.range} map links.")
+    if order.count < 1 || order.count > math.min(data.railgun.maxArmies, targetArmies) then
+      throw RequestError(409, "Choose an eligible number of armies in the selected stack.")
+    val army = data.unitName(order.targetArmy.get)
+    addOrder(state, order, "Railgun shot queued", s"Targeted ${order.count} from the $army stack in ${data.label(order.to)}.")
+
   def canEnter(state: MatchState, country: String): Boolean =
     country != "TUR" || state.europePass || state.territories.get(country).exists(_.owned)
 
   def queueFleet(state: MatchState, order: Order): MatchState =
-    val reserved = state.orders.count(existing => existing.from == order.from && existing.army == order.army)
-    if state.ships(order.from).getOrElse(order.army, 0) <= reserved then
+    if state.readyShips(order.from, order.army) <= 0 then
       throw RequestError(409, "There is no available ship of that type in this sea zone.")
     val (title, detail) = order.action match
       case "sail" =>
@@ -247,7 +290,7 @@ final class Game(val data: GameData):
         ("Sailing order queued", s"${data.zone(order.from)} to ${data.zone(order.to)}.")
       case "engage" => ("Fleet engagement queued", s"Engage an opposing ship in ${data.zone(order.from)}.")
       case "support" if data.shipStats(order.army).support > 0 && order.from == order.to =>
-        ("Naval support queued", s"${data.catalog(order.army).name} will support a ground attack on ${data.label(order.to)}.")
+        ("Naval support queued", s"${data.unitName(order.army)} will support a ground attack on ${data.label(order.to)}.")
       case _ => throw RequestError(409, "Choose a legal action for this ship.")
     addOrder(state, order, title, detail)
 
@@ -288,11 +331,12 @@ final class Game(val data: GameData):
     val (title, detail) = order.action match
       case "attack" => ("Attack order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "defend" => ("Defense order canceled", data.label(order.from))
-      case "support" => (s"${data.catalog(order.army).name} support canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
+      case "support" => (s"${data.unitName(order.army)} support canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
       case "sail" => ("Sailing order canceled", s"${data.zone(order.from)} to ${data.zone(order.to)}.")
       case "engage" => ("Fleet engagement canceled", data.zone(order.from))
       case "strike" => ("Strike order canceled", s"${data.label(order.to)}. The item is available in inventory.")
       case "icbm" => ("ICBM order canceled", s"${data.label(order.to)}. The item is available in inventory.")
+      case "railgun" => ("Railgun shot canceled", s"The turret is available for another order. Target was ${data.label(order.to)}.")
       case _ => ("Movement order canceled", s"${data.label(order.from)} to ${data.label(order.to)}.")
     state.copy(orders = state.orders.filterNot(_.id == id), events = GameEvent(
       state.day, title, detail) +: state.events)
@@ -324,6 +368,7 @@ final class Game(val data: GameData):
       events = GameEvent(day, "Daily income received", s"${Game.money(payout)} added to your treasury.") +: state.events)
 
 object Game:
+  val RailgunBattleship = "railgunBattleship"
   val inventoryItems = Set("nuke", "icbm", "europePass")
 
   def money(amount: Long): String =

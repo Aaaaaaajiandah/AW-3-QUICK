@@ -62,6 +62,7 @@ svg { display: block; }
 .territory-shape.destination { fill: var(--color-land-route); stroke: var(--color-route); }
 .territory-shape.owned { fill: var(--color-land-owned); stroke: var(--color-owned); }
 .territory-shape.rival { fill: var(--color-land-rival); stroke: var(--color-rival); }
+.railgun-aim .territory-shape.rival.destination { stroke: var(--color-route); stroke-width: 2; }
 .territory-shape.selected { fill: var(--color-land-selected); stroke: var(--color-accent); stroke-width: 1.5; }
 .territory-shape.ruined { fill: var(--color-surface); stroke: var(--color-muted); stroke-dasharray: 3 2; }
 .territory-shape.ruined.selected { stroke: var(--color-accent); }
@@ -269,6 +270,7 @@ svg { display: block; }
 .shared-layout .country-panel { display: flex; }
 .fleet-panel { border-top: 1px solid var(--color-line-soft); margin-top: 16px; padding-top: 12px; }
 .fleet-panel h3 { margin: 0 0 4px; font-size: 1rem; }
+.railgun-panel summary { cursor: pointer; font-weight: 650; }
 .compact-form { margin-block: 12px 0; gap: 8px; }
 .compact-form + .compact-form { padding-top: 12px; border-top: 1px solid var(--color-line-soft); }
 .compact-form select { min-height: 40px; padding-block: 4px; }

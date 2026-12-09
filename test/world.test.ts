@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { findCountries, hasCountry, mapCountries, neighbors, type CountryId } from '../src/game/board.ts';
+import { railgunTargets } from '../src/game/railgun.ts';
 import { advanceDay, dailyIncome, queueMove, startMatch } from '../src/game/rules.ts';
 
 test('World matches the approved roster and provides a connected playable route for every entry', () => {
@@ -52,4 +53,23 @@ test('both World geometry levels cover the roster and small entries remain searc
   assert.deepEqual(neighbors('VAT', 'world'), [{ id: 'ITA', kind: 'land' }]);
   assert.ok(neighbors('TUV', 'world').some(link => link.id === 'WSM' && link.kind === 'sea'));
   assert.throws(() => queueMove(startMatch('SGP'), 'SGP', 'VAT', 'soldiers'), /linked destination/);
+});
+
+test('railgun previews count the coastal link, cap each stack, and filter unscouted or ruined targets', () => {
+  const contact = { units: { soldiers: 6, tanks: 2, artillery: 0, fighter: 2, ac130: 0 },
+    industry: false, airDefense: false, hyperloop: false, shelter: false, railgun: false };
+  const contacts = { SGP: contact, MMR: contact, IND: contact, NPL: contact, THA: contact };
+  for (const map of ['world', 'asia-pacific'] as const) {
+    const land = railgunTargets(map, 'SGP', 'country', contacts, ['THA']);
+    assert.deepEqual(new Set(land.map(shot => shot.country)), new Set(['MMR', 'IND']));
+    assert.deepEqual(land.filter(shot => shot.country === 'IND'), [
+      { country: 'IND', army: 'soldiers', distance: 4, count: 4 },
+      { country: 'IND', army: 'tanks', distance: 4, count: 2 },
+    ]);
+    const naval = railgunTargets(map, 'SGP', 'battleship', contacts, ['THA']);
+    assert.deepEqual(new Set(naval.map(shot => shot.country)), new Set(['MMR', 'SGP']));
+    assert.equal(naval.find(shot => shot.country === 'MMR')?.distance, 4);
+    assert.equal(naval.find(shot => shot.country === 'SGP')?.distance, 1);
+    assert.deepEqual(railgunTargets(map, 'NPL', 'battleship', contacts, []), []);
+  }
 });

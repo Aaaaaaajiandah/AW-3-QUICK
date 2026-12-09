@@ -102,7 +102,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 - [x] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility. Label entries whose gameplay is pending.
 - [x] Implement ICBM as an abstract board action against one scouted rival ground stack. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
 - [x] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival rules. Verify full capacity, eligibility and the recovery pool.
-- [ ] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
+- [x] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
 - [ ] Implement the ChatGPT auto-commander with proposals, optional auto-orders, player-set budget, clear stop control and one action log. Validate all orders through the normal rules.
 - [x] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
 - [ ] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
@@ -114,7 +114,9 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 **Local rich-shop tests.** The shop lists all nine items and supports purchases of the ICBM, Europe Pass and optional Hyperloop. Scala tests cover private inventory, a pass expiring with its round, competing orders for the same stack, an ICBM resolving once after pause and restart, and Hyperloop income through capture and ruin. A stack is one ground-army type stationed in a scouted rival country. Hyperloop is opt-in for newly started rounds.
 
-**Fallout Shelter tests.** A $20B shelter protects up to 20 stationed ground armies. A server test filled every slot, resolved a nuke after pause and restart, and redeployed survivors once from the private recovery pool. The V1 and railgun survival chances have deterministic rules tests. Live railgun integration is tracked in the Railgun Turret item, and the design leaves V1 availability open for a legacy scenario.
+**Fallout Shelter tests.** A $20B shelter protects up to 20 stationed ground armies. A server test filled every slot, resolved a nuke after pause and restart, and redeployed survivors once from the private recovery pool. The V1 survival chance has a deterministic rules test, and the design leaves V1 availability open for a legacy scenario.
+
+**Railgun tests.** The $30B turret mounts in an owned country or on an available Battleship. Target previews and server checks cover the four-link and four-army limits, including the ship-to-coast link. Server tests verify that shelter survivors stay stationed, shots resolve once after pause and restart, a turret travels with its ship, and a sunk ship loses its pending shot.
 
 ## Stage 6 — Produce assets and optional 3D aiming
 

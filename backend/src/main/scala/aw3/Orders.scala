@@ -92,6 +92,30 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         report(defender, s"ICBM strike in $country resolved", detail)
       case _ => report(attacker, s"ICBM strike in $country canceled", "The stack was no longer eligible. The item is available in inventory.")
 
+  private def railgun(attacker: Long, order: Order): Unit =
+    val target = order.to
+    val country = game.data.label(target)
+    val army = order.targetArmy.get
+    val stack = owners.get(target).filter(id => id != attacker && initialOwners.get(target).contains(id)).map { defender =>
+      defender -> states(defender).territories(target)
+    }
+    stack match
+      case Some((defender, territory)) if territory.armies(army) > 0 =>
+        val ready = if order.army == Game.RailgunBattleship then naval.reserve(attacker, order)
+          else owners.get(order.from).contains(attacker) && states(attacker).territories(order.from).railgun
+        if !ready then report(attacker, s"Railgun shot at $country canceled", "The mounted turret was unavailable.")
+        else
+          val count = math.min(order.count, territory.armies(army))
+          val survivors = game.data.shelter.survivors(territory, Map(army -> count), ShelterHit.Railgun,
+            round.shelterSeed, order.id, target).getOrElse(army, 0)
+          val losses = count - survivors
+          if losses > 0 then removeArmy(defender, target, army, losses)
+          val detail = s"${game.data.unitName(army)} stack: $count targeted, $losses lost, $survivors sheltered survivors."
+          val title = s"Railgun shot in $country resolved"
+          report(attacker, title, detail)
+          report(defender, title, detail)
+      case _ => report(attacker, s"Railgun shot at $country canceled", "The stack was no longer eligible.")
+
   private def useArtillery(attacker: Long, target: String): Int =
     val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
       order.army == "artillery" && !spentSupport.contains(order.id) && owners.get(order.from).contains(attacker) &&
@@ -201,7 +225,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       val prior = states(attacker)
       val moved = game.move(prior, order, next.day, blocked = false)
       val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop,
-        shelter = defending.shelter)
+        shelter = defending.shelter, railgun = defending.railgun)
       states(attacker) = moved.copy(territories = moved.territories.updated(order.to, captured),
         events = prior.events)
       clearCountry(defender, order.to)
@@ -251,11 +275,12 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         case "sail" | "engage" => naval.execute(id, order)
         case "strike" => strike(id, order)
         case "icbm" => icbm(id, order)
+        case "railgun" => railgun(id, order)
         case _ => ()
     }
     support.foreach { (id, order) =>
       if !spentSupport.contains(order.id) then
-        val kind = game.data.catalog(order.army).name
+        val kind = game.data.unitName(order.army)
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
     next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),

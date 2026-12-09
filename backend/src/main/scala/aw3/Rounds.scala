@@ -193,6 +193,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
   private def checkRound(round: Round, expected: Long): Unit =
     if round.id != expected then throw RequestError(409, "This round has changed. Refresh and try again.")
 
+  private def scoutedRivalArmies(round: Round, accountId: Long, country: String, army: String): Int =
+    val visible = new RoundVisibility(round, accountId, game.data).land.contains(country)
+    if !visible || !game.data.groundStats.contains(army) || round.ruined.contains(country) then 0
+    else round.ownership.get(country).filter(_.accountId != accountId).fold(0)(_.state.territories(country).armies(army))
+
   def manage(account: Account, expected: Long, action: String, duration: Int, map: String): Unit =
     val at = now()
     tick(at)
@@ -258,7 +263,9 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
                 if Game.inventoryItems.contains(item) then (game.purchaseInventory(player.state, item), "Inventory")
                 else
                   val country = command("country").str
-                  (game.purchase(player.state, country, item, round.players.exists(_.country == country), round.hyperloopEnabled),
+                  if item == "railgun" && command.obj.get("mount").exists(_.str == "battleship") then
+                    (game.mountRailgun(player.state, country), game.data.zone(country))
+                  else (game.purchase(player.state, country, item, round.players.exists(_.country == country), round.hyperloopEnabled),
                     game.data.label(country))
               val description = s"${game.data.catalog(item).name} · $placement"
               recordTreasury(round.id, account.id, s"purchase:$requestId", round.day, description,
@@ -277,12 +284,16 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
             case "icbm" =>
               val target = command("to").str
               val army = command("army").str
-              val scouted = new RoundVisibility(round, account.id, game.data).land.contains(target)
-              val eligible = game.data.groundStats.contains(army) && scouted && round.ownership.get(target).exists { defender =>
-                defender.accountId != account.id && defender.state.territories(target).armies(army) > 0
-              }
-              if !eligible then throw RequestError(409, "Choose a scouted rival ground stack.")
+              if scoutedRivalArmies(round, account.id, target, army) == 0 then throw RequestError(409, "Choose a scouted rival ground stack.")
               (game.queueIcbm(player.state, round.nextOrderId, target, army), round.nextOrderId + 1)
+            case "railgun" =>
+              val army = command("army").str
+              val target = command("to").str
+              val targets = scoutedRivalArmies(round, account.id, target, army)
+              if targets == 0 then throw RequestError(409, "Choose a scouted rival ground stack.")
+              val mount = if command("mount").str == "battleship" then Game.RailgunBattleship else "railgun"
+              val order = Order(round.nextOrderId, command("from").str, target, mount, "railgun", Some(army), command("count").num.toInt)
+              (game.queueRailgun(player.state, order, targets), round.nextOrderId + 1)
             case action @ ("move" | "attack" | "defend" | "support" | "sail" | "engage") =>
               val origin = command("from").str
               val destination = if action == "defend" || action == "engage" then origin else command("to").str

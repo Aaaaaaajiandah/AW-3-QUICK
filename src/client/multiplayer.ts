@@ -372,6 +372,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       sail: 'Sailing queued for the next day.', engage: 'Engagement queued for the next day.',
       strike: 'Strike queued for the next day.',
       icbm: 'ICBM queued for the next day.',
+      railgun: 'Railgun shot queued for the next day.',
       redeploy: 'Recovery armies redeployed.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
@@ -418,6 +419,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
         const [to, army] = (fields.target ?? '').split('/');
         const target = countryById[to as CountryId];
         if (!target || !window.confirm(`Queue the ICBM order in ${target.name}? A successful order uses one inventory item.`)) return;
+        delete fields.target;
+        Object.assign(fields, { to, army });
+      }
+      if (fields.type === 'railgun') {
+        const [to, army] = (fields.target ?? '').split('/');
+        const target = countryById[to as CountryId];
+        if (!target || !window.confirm(`Queue the railgun shot against ${fields.count} from the selected stack in ${target.name}?`)) return;
         delete fields.target;
         Object.assign(fields, { to, army });
       }

@@ -1,4 +1,5 @@
 import { hasCountry, neighbors, type CountryId, type MapId } from './board.ts';
+import type { Match } from './rules.ts';
 
 // Port zones are named after their country. Coastal lanes extend the existing island routes.
 const coastalLanes: readonly (readonly [CountryId, CountryId])[] = [
@@ -10,10 +11,13 @@ const coastalLanes: readonly (readonly [CountryId, CountryId])[] = [
   ['KEN', 'DJI'], ['DJI', 'YEM'], ['OMN', 'PAK'], ['PAK', 'IND'],
 ];
 
+const battleshipStats = { attack: 3, defense: 3, submarineBonus: 0, support: 2 } as const;
+
 export const shipStats = {
   destroyers: { attack: 2, defense: 2, submarineBonus: 2, support: 0 },
   submarines: { attack: 2, defense: 1, submarineBonus: 0, support: 0 },
-  battleship: { attack: 3, defense: 3, submarineBonus: 0, support: 2 },
+  battleship: battleshipStats,
+  railgunBattleship: battleshipStats,
 } as const;
 
 export type Ship = keyof typeof shipStats;
@@ -22,6 +26,10 @@ export type Fleet = Partial<Record<CountryId, ShipCounts>>;
 
 export function isShip(item: string): item is Ship {
   return Object.hasOwn(shipStats, item);
+}
+
+export function availableShips(match: Pick<Match<string>, 'fleet' | 'orders'>, zone: CountryId, kind: Ship) {
+  return (match.fleet?.[zone]?.[kind] ?? 0) - match.orders.filter(order => order.from === zone && order.army === kind).length;
 }
 
 export function seaNeighbors(map: MapId, port: CountryId): CountryId[] {

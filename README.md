@@ -34,6 +34,8 @@ Open **Rich shop** to buy a $1B Europe Pass or a $10B ICBM. Ground moves and att
 
 Select an owned country and buy a $20B **Fallout Shelter** in the Rich shop. It shelters up to 20 ground armies, in the order Tanks, Artillery, Soldiers. Each sheltered army has a 75% chance to survive a nuke. Use the **Recovery pool** after an impact to redeploy survivors into an intact country you control.
 
+Buy a $30B **Railgun Turret** for an owned country or an available Battleship in the selected waters. Open **Railgun targeting** to preview scouted stacks within four map links and queue a shot at up to four armies of one type. A ship uses one of those links to reach the coast and spends its fleet action on the shot. Sheltered survivors stay stationed.
+
 Set `AW3_ENABLE_HYPERLOOP=true` before starting the server to enable $30B Hyperloop Stations in newly started rounds. Select an owned country to purchase one station there. The **Treasury ledger** shows the base payout multiplied by 1.1 for each active station, up to five. A captured station transfers with its country. If you control more than five stations after a capture, five count toward the payout.
 
 Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.

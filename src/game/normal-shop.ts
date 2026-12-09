@@ -20,8 +20,12 @@ export const airSupport = {
 
 export type Aircraft = keyof typeof airSupport;
 export type RoundArmy = ArmyKind | Aircraft;
-export type RoundOrderItem = RoundArmy | Ship | 'nuke';
+export type RoundOrderItem = RoundArmy | Ship | 'nuke' | 'railgun';
 export type RoundItemId = keyof typeof normalCatalog;
+
+export function shipName(kind: Ship): string {
+  return kind === 'railgunBattleship' ? 'Railgun Battleship' : normalCatalog[kind].name;
+}
 
 export function isAircraft(item: string): item is Aircraft {
   return Object.hasOwn(airSupport, item);
