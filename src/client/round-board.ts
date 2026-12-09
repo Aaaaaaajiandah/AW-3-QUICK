@@ -1,7 +1,7 @@
 import { countriesWithin, countryById, findCountries, hasCountry, mapCountries, mapCountry, neighbors, type CountryId, type MapId } from '../game/board.ts';
 import { type RoundView } from '../game/lobby.ts';
 import { airSupport, isAircraft, normalCatalog, roundPurchaseProblem, shipName, type RoundArmy, type RoundItemId } from '../game/normal-shop.ts';
-import { hyperloopLimit, richCatalog, shelterRules, type RichItemId } from '../game/rich-shop.ts';
+import { hyperloopLimit, pendingRichItems, richCatalog, shelterRules, type RichItemId } from '../game/rich-shop.ts';
 import { artillerySupport, availableArmies, defendBonus, groundStats, money,
   type ArmyKind, type ArmyOrderAction, type RoundOrderAction } from '../game/rules.ts';
 import { availableShips, isShip } from '../game/sea.ts';
@@ -360,7 +360,7 @@ export function mountRoundBoard(root: HTMLElement, map: MapId) {
       else if (match.inventory?.europePass) problem = 'You already have a pass for this round.';
     } else if (item === 'commander') {
       if (match.commander) problem = 'The auto-commander is already unlocked for this round.';
-    } else if (item !== 'icbm') problem = 'Coming in a later update.';
+    } else if (pendingRichItems.has(item)) problem = 'Coming in a later update.';
     if (!problem && round.phase !== 'running') problem = 'Purchases require a running round.';
     if (!problem && match.treasury < product.price) problem = 'Insufficient funds.';
     form.querySelector<HTMLElement>('[data-rich-preview]')!.textContent = `${product.description}${placement}${problem ? ` ${problem}` : ''}`;

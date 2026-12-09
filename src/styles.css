@@ -192,12 +192,15 @@ svg { display: block; }
 .treasury-ledger th:not(:first-child), .treasury-ledger td:not(:first-child) { text-align: right; padding-left: 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 .shop-content, .activity-content > section, .empty-screen { padding: 20px; }
+.shop-section + .shop-section { margin-top: 28px; }
+.shop-section > h2 { margin-bottom: 12px; font-size: 1.1rem; }
+.shop-start { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-bottom: 16px; color: var(--color-muted); }
 .placement { max-width: 320px; margin-bottom: 20px; }
 .placement select { padding: 8px 12px; }
 .shop-items { border-top: 1px solid var(--color-line-soft); }
 .shop-item { display: grid; grid-template-columns: 42px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 16px 0; border-bottom: 1px solid var(--color-line-soft); }
 .item-icon { display: grid; place-items: center; height: 42px; color: var(--color-accent); border-radius: var(--radius-control); background: var(--color-surface); }
-.shop-item h2, .activity-content h2 { font-size: 1.05rem; font-weight: 650; }
+.shop-item h3, .activity-content h2 { font-size: 1.05rem; font-weight: 650; }
 .shop-item p, .screen-feedback, .empty-screen p { color: var(--color-muted); font-size: .9rem; }
 .shop-item .unavailable { margin-top: 4px; }
 .shop-buy { display: flex; align-items: center; gap: 12px; white-space: nowrap; }

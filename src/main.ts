@@ -3,7 +3,9 @@ import {
   advanceDay, availableArmies, cancelOrder, catalog, DAILY_INCOME, dailyIncome, money,
   OPENING_TREASURY, purchase, purchaseProblem, queueMove, startMatch, type ArmyKind, type ItemId, type Match,
 } from './game/rules.ts';
-import { icon } from './client/icons.ts';
+import { normalCatalog } from './game/normal-shop.ts';
+import { pendingRichItems, richCatalog, type RichItemId } from './game/rich-shop.ts';
+import { icon, iconPaths } from './client/icons.ts';
 import { loadMap } from './client/map.ts';
 import { escapeHtml } from './client/dom.ts';
 import { mountMultiplayer } from './client/multiplayer.ts';
@@ -17,6 +19,9 @@ const saveKey = localMap === 'world' ? 'aw3.local.world.v1' : 'aw3.local.v1';
 const documentElement = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 const armyKinds: ArmyKind[] = ['soldiers', 'tanks', 'artillery'];
 const itemIds: ItemId[] = [...armyKinds, 'industry'];
+const catalogIcons: Partial<Record<keyof typeof normalCatalog | RichItemId, keyof typeof iconPaths>> = {
+  nuke: 'treasury', icbm: 'railgun', europePass: 'flag', commander: 'orders', orbital: 'globe', interceptor: 'aaa', revive: 'reset',
+};
 const initialCountry: CountryId = localMap === 'world' ? 'CAN' : 'JPN';
 const nameOf = (id: CountryId) => countryById[id].name;
 const isCountry = (id: string | undefined): id is CountryId => id !== undefined && hasCountry(localMap, id);
@@ -192,20 +197,39 @@ function updateMapZoomButtons() {
 }
 
 function renderShop() {
+  const practice = match;
   const owned = countries.filter(({ id }) => match?.territories[id].owned);
+  const renderItem = (id: string, item: { name: string; price: number; description: string }, status = '', action = '') => {
+    const glyph = catalogIcons[id as keyof typeof catalogIcons] ?? (Object.hasOwn(iconPaths, id) ? id as keyof typeof iconPaths : 'flag');
+    return `<article class="shop-item"><span class="item-icon">${icon(glyph)}</span><div><h3>${item.name}</h3>
+      <p>${item.description}</p>${status ? `<p class="unavailable">${status}</p>` : ''}</div>
+      <div class="shop-buy"><strong>${money(item.price)}</strong>${action}</div></article>`;
+  };
+  const shared = Object.entries(normalCatalog).filter(([id]) => !Object.hasOwn(catalog, id));
+  const rich = Object.entries(richCatalog);
   documentElement('shop-screen').innerHTML = `
-    <div class="screen-header"><div><h1>Shop</h1><p>Deploy armies and develop your economy.</p></div>
-      ${match ? `<span class="round-state">${money(match.treasury)} available</span>` : ''}</div>
-    ${match ? `<div class="shop-content"><div class="placement"><label for="placement">Placement country</label>
-      <select id="placement">${owned.map(({ id, name }) => `<option value="${id}" ${placement === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
-      <div class="shop-items">${itemIds.map(item => {
-        const problem = purchaseProblem(match!, placement, item);
-        return `<article class="shop-item"><span class="item-icon">${icon(item)}</span><div><h2>${catalog[item].name}</h2>
-          <p>${catalog[item].description}</p>${problem ? `<p class="unavailable">${problem}</p>` : ''}</div>
-          <div class="shop-buy"><strong>${money(catalog[item].price)}</strong>
-          <button class="button primary" data-item="${item}" aria-label="Buy ${catalog[item].name}" ${problem ? 'disabled' : ''}>Buy</button></div></article>`;
-      }).join('')}</div><p class="screen-feedback">${escapeHtml(message)}</p></div>`
-      : '<div class="empty-screen"><p>Choose a starting country to unlock the shop.</p><button class="button primary" data-act="return-map">Choose a country</button></div>'}`;
+    <div class="screen-header"><div><h1>Shop</h1><p>Browse ${itemIds.length + shared.length + rich.length} items for practice and shared rounds.</p></div>
+      <button class="button primary" type="button" data-screen="multiplayer">Open multiplayer</button></div>
+    <div class="shop-content">
+      <section class="shop-section" aria-labelledby="practice-items"><h2 id="practice-items">Practice and multiplayer</h2>
+        ${practice ? `<div class="placement"><label for="placement">Practice placement · ${money(practice.treasury)} available</label>
+          <select id="placement">${owned.map(({ id, name }) => `<option value="${id}" ${placement === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>`
+          : '<div class="shop-start"><p>Choose a starting country to buy items in practice.</p><button class="button secondary" type="button" data-act="return-map">Choose a country</button></div>'}
+        <div class="shop-items">${itemIds.map(id => {
+          const problem = practice ? purchaseProblem(practice, placement, id) : '';
+          const item = catalog[id];
+          const action = practice ? `<button class="button primary" type="button" data-item="${id}" aria-label="Buy ${item.name}" ${problem ? 'disabled' : ''}>Buy</button>` : '';
+          return renderItem(id, item, problem, action);
+        }).join('')}</div>${message ? `<p class="screen-feedback">${escapeHtml(message)}</p>` : ''}
+      </section>
+      <section class="shop-section" aria-labelledby="shared-items"><h2 id="shared-items">Additional multiplayer items</h2>
+        <div class="shop-items">${shared.map(([id, item]) => renderItem(id, item)).join('')}</div>
+      </section>
+      <section class="shop-section" aria-labelledby="rich-items"><h2 id="rich-items">Rich shop · Multiplayer</h2>
+        <div class="shop-items">${rich.map(([id, item]) => renderItem(id, item,
+          pendingRichItems.has(id as RichItemId) ? 'Coming in a later update.' : id === 'hyperloop' ? 'Optional round setting.' : '')).join('')}</div>
+      </section>
+    </div>`;
 }
 
 function renderActivity() {

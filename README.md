@@ -2,6 +2,8 @@
 
 AW3 has a 2D practice game and shared multiplayer on the 200-entry World board or the 19-country Asia Pacific board. The main **Map** tab opens World. Use the map buttons to switch between separate practice saves. Practice uses a manual **Advance day** control. Shared rounds use a server clock and keep each verified player's match across refreshes and server restarts.
 
+The main **Shop** tab lists every item. Solo practice purchases are available for Soldiers, Tanks, Artillery, and Industrial Complexes. Select **Open multiplayer** to sign in or return to a shared round. In a running round, select an owned country to buy standard units, or open **Inventory** and **Rich shop** below the map for other purchases.
+
 ## Run the playtest
 
 Use Node.js 24 or later for the TypeScript client build and JDK 17 with sbt for the Scala backend.

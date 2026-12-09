@@ -14,4 +14,5 @@ export const richCatalog = {
 } as const;
 
 export type RichItemId = keyof typeof richCatalog;
+export const pendingRichItems = new Set<RichItemId>(['orbital', 'interceptor', 'revive']);
 export const hyperloopLimit = 5;
