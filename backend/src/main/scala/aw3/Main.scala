@@ -38,7 +38,7 @@ object Main:
         val db = new Database(filename)
         val dispatch = hosted.map(_.dispatch())
         val accounts = new Accounts(db, now, env.get("AW3_OWNER_EMAIL"), dispatch)
-        val rounds = new Rounds(db, new Game(data), now, daySeconds * 1000L)
+        val rounds = new Rounds(db, new Game(data), now, daySeconds * 1000L, env.get("AW3_ENABLE_HYPERLOOP").contains("true"))
         val web = new Web(db, accounts, rounds, data, dist, port, hosted.map(_.origin), bind)
         Runtime.getRuntime.addShutdownHook(new Thread(() => { web.close(); dispatch.foreach(_.close()); db.close() }))
         web.start()

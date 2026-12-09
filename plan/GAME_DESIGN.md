@@ -103,7 +103,7 @@ Open a tilted view of the selected country or board area. Drag or use keyboard c
 
 | Item | Price | Rules |
 | --- | ---: | --- |
-| ICBM | $10,000,000,000 | Proposed role is a one-use ranged strike against one eligible stack. |
+| ICBM | $10,000,000,000 | One-use inventory order against one ground-army type in a scouted rival country. At the next day boundary it removes only that stack if the same rival still controls the country and the stack still exists. An invalid order releases the item. |
 | Fallout Shelter | $20,000,000,000 | Holds up to 20 ground units and gives each sheltered unit a 75% chance against a nuke, 50% against a V1 orbital strike, and 30% against a railgun hit. |
 | Europe Pass | $1,000,000,000 | Grants access to Türkiye for a player's visiting armies for the current round. Players can choose it as a starting country and its owner can move its own units normally. Visiting armies still follow ordinary movement and ownership rules. |
 | Railgun Turret | $30,000,000,000 | Install in an owned country or on a Battleship. Can remove up to four eligible armies in one strike within a range of four map links. Count country links on land, with a ship's firing position connected through its authored coastal map link. |

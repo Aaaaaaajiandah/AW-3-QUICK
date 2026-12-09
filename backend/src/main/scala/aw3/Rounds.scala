@@ -7,13 +7,13 @@ import ujson.{Arr, Null, Obj, Value}
 final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
     completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
-    ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty):
+    ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false):
   def elapsed(at: Long): Long = math.min(activeMs + runningSince.fold(0L)(start => math.max(0L, at - start)), durationDays * dayMs)
   def day: Int = math.min(completedDays + 1, durationDays)
   def ownership: Map[String, Player] = players.iterator.flatMap(player =>
     player.state.territories.iterator.collect { case (id, territory) if territory.owned => id -> player }).toMap
 
-final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long):
+final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long, enableHyperloop: Boolean = false):
   db.schema("""
     CREATE TABLE IF NOT EXISTS rounds (id INTEGER PRIMARY KEY, state TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS round_actions (
@@ -62,6 +62,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "runningSince" -> round.runningSince.fold[Value](Null)(jsonNumber), "nextOrderId" -> jsonNumber(round.nextOrderId),
     "ruined" -> Arr.from(round.ruined.toVector.sorted),
     "garrisons" -> Obj.from(round.garrisons.iterator.map((country, count) => country -> ujson.Num(count))),
+    "hyperloopEnabled" -> round.hyperloopEnabled,
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
       "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
   )
@@ -84,7 +85,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     Round(id, map, json("revision").num.toLong, phase, json("dayMs").num.toLong, json("durationDays").num.toInt,
       json("completedDays").num.toInt, json("activeMs").num.toLong, json("runningSince").numOpt.map(_.toLong),
       json("nextOrderId").num.toLong, players, json.get("ruined").fold(Set.empty[String])(_.arr.iterator.map(_.str).toSet),
-      json.get("garrisons").fold(Map.empty[String, Int])(_.obj.iterator.map((country, count) => country -> count.num.toInt).toMap))
+      json.get("garrisons").fold(Map.empty[String, Int])(_.obj.iterator.map((country, count) => country -> count.num.toInt).toMap),
+      json.get("hyperloopEnabled").exists(_.bool))
 
   private def save(round: Round): Unit =
     db.update("UPDATE rounds SET state = ? WHERE id = ?", ujson.write(encode(round.copy(revision = round.revision + 1))), round.id)
@@ -165,6 +167,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(round.elapsed(now())),
         "match" -> visibility.viewer.fold[Value](Null)(state => MatchState.encode(state.copy(events = state.events.take(30)))),
+        "hyperloopEnabled" -> round.hyperloopEnabled,
+        "income" -> visibility.viewer.fold[Value](Null) { state =>
+          val (base, stations, payout) = game.income(state, round.hyperloopEnabled)
+          Obj("base" -> jsonNumber(base), "activeStations" -> stations, "payout" -> jsonNumber(payout))
+        },
         "airfields" -> Arr.from(round.players.map(_.country)),
         "ruined" -> Arr.from(round.ruined.toVector.sorted),
         "visibility" -> Obj("land" -> Arr.from(visibility.land.toVector.sorted), "sea" -> Arr.from(visibility.sea.toVector.sorted)),
@@ -203,7 +210,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
             Player(row.getLong(1), row.getString(2), country, game.start(country, round.map))
           }
           if players.isEmpty then throw RequestError(409, "Reserve at least one country before starting.")
-          round.copy(phase = "running", dayMs = defaultDayMs, durationDays = duration, runningSince = Some(at), players = players)
+          round.copy(phase = "running", dayMs = defaultDayMs, durationDays = duration, runningSince = Some(at), players = players,
+            hyperloopEnabled = enableHyperloop)
         case "pause" =>
           if round.phase != "running" then throw RequestError(409, "Only a running round can pause.")
           round.copy(phase = "paused", activeMs = round.elapsed(at), runningSince = None)
@@ -241,10 +249,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
             case "purchase" =>
               val item = command("item").str
               val (purchased, placement) =
-                if item == "nuke" then (game.purchaseNuke(player.state), "Inventory")
+                if Game.inventoryItems.contains(item) then (game.purchaseInventory(player.state, item), "Inventory")
                 else
                   val country = command("country").str
-                  (game.purchase(player.state, country, item, round.players.exists(_.country == country)), game.data.label(country))
+                  (game.purchase(player.state, country, item, round.players.exists(_.country == country), round.hyperloopEnabled),
+                    game.data.label(country))
               val description = s"${game.data.catalog(item).name} · $placement"
               recordTreasury(round.id, account.id, s"purchase:$requestId", round.day, description,
                 purchased.treasury - player.state.treasury, purchased.treasury)
@@ -255,6 +264,15 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
               if round.ruined.contains(target) || !round.ownership.get(target).exists(_.accountId != account.id) then
                 throw RequestError(409, "Choose an intact country held by another player.")
               (game.queueStrike(player.state, round.nextOrderId, target), round.nextOrderId + 1)
+            case "icbm" =>
+              val target = command("to").str
+              val army = command("army").str
+              val scouted = new RoundVisibility(round, account.id, game.data).land.contains(target)
+              val eligible = game.data.groundStats.contains(army) && scouted && round.ownership.get(target).exists { defender =>
+                defender.accountId != account.id && defender.state.territories(target).armies(army) > 0
+              }
+              if !eligible then throw RequestError(409, "Choose a scouted rival ground stack.")
+              (game.queueIcbm(player.state, round.nextOrderId, target, army), round.nextOrderId + 1)
             case action @ ("move" | "attack" | "defend" | "support" | "sail" | "engage") =>
               val origin = command("from").str
               val destination = if action == "defend" || action == "engage" then origin else command("to").str

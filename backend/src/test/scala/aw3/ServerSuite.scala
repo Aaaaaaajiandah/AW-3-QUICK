@@ -796,3 +796,161 @@ final class ServerSuite extends FunSuite:
     assertEquals(resolved.players(1).state.territories("NPL").soldiers, 0)
     assert(resolved.players(0).state.events.exists(_.detail.contains("Rugged terrain: +1 defense, −1 Tank attack.")))
   }
+
+  test("Europe Pass unlocks ordinary entry to Türkiye for one player and one round") {
+    val game = new Game(data)
+    val greek = game.start("GRC", "world")
+    val advance = Order(1, "GRC", "TUR", "soldiers")
+    status(409)(game.queue(greek, advance))
+    assertEquals(game.queue(game.purchaseInventory(greek, "europePass"), advance).orders, Vector(advance))
+    val turkish = game.start("TUR", "world")
+    assertEquals(game.queue(turkish, Order(1, "TUR", "GRC", "soldiers")).orders.size, 1)
+    val turkishWithGreece = turkish.copy(territories = turkish.territories.updated("GRC", Territory(true, 1, 0, false)))
+    assertEquals(game.queue(turkishWithGreece, advance).orders, Vector(advance))
+    status(409)(game.purchaseInventory(game.start("JPN", "asia-pacific"), "europePass"))
+
+    Using.resource(new Database(":memory:")) { db =>
+      val now = () => 1_000_000L
+      val accounts = new Accounts(db, now, Some(host))
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val visitor = accounts.session(Some(verified(accounts, "visitor@bsd48.org", "Visitor"))).get
+      rounds.reserve(owner, 1, Some("TUR"))
+      rounds.reserve(visitor, 1, Some("GRC"))
+      rounds.manage(owner, 1, "start", 30, "")
+      val attack = Obj("type" -> "attack", "from" -> "GRC", "to" -> "TUR", "army" -> "soldiers")
+      val move = Obj("type" -> "move", "from" -> "GRC", "to" -> "TUR", "army" -> "soldiers")
+      val pass = Obj("type" -> "purchase", "item" -> "europePass")
+      status(409)(rounds.play(visitor, 1, "blocked-entry", attack))
+      rounds.play(visitor, 1, "buy-pass", pass)
+      rounds.play(visitor, 1, "buy-pass", pass)
+      status(409)(rounds.play(visitor, 1, "second-pass", pass))
+      val reopened = new Rounds(db, game, now, 60_000)
+      status(409)(reopened.play(visitor, 1, "ordinary-ownership-rule", move))
+      reopened.play(visitor, 1, "allowed-entry", attack)
+      val view = reopened.lobby(visitor)("round")
+      assert(view("match")("inventory")("europePass").bool)
+      assertEquals(view("match")("orders").arr.size, 1)
+      assertEquals(view("treasuryHistory")(0)("amount").num.toLong, -1_000_000_000L)
+      assertEquals(view("treasuryHistory").arr.size, 2)
+      assert(!reopened.lobby(owner)("round")("match")("inventory")("europePass").bool)
+      reopened.manage(owner, 1, "end", 30, "")
+      reopened.manage(owner, 1, "new", 30, "")
+      reopened.reserve(visitor, 2, Some("GRC"))
+      reopened.manage(owner, 2, "start", 30, "")
+      assert(!reopened.lobby(visitor)("round")("match")("inventory")("europePass").bool)
+    }
+  }
+
+  test("ICBM reserves one purchase and removes only the selected scouted ground stack") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 20_000_000_000L))
+      val rounds = new Rounds(db, game, now, 60_000)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      val other = accounts.session(Some(verified(accounts, "other@bsd48.org", "Other"))).get
+      val distant = accounts.session(Some(verified(accounts, "distant@bsd48.org", "Distant"))).get
+      for (player, country) <- Vector(owner -> "SGP", rival -> "MYS", other -> "THA", distant -> "JPN") do
+        rounds.reserve(player, 1, Some(country))
+      rounds.manage(owner, 1, "start", 30, "")
+      val buy = Obj("type" -> "purchase", "item" -> "icbm")
+      def target(country: String, army: String = "soldiers") = Obj("type" -> "icbm", "to" -> country, "army" -> army)
+      status(409)(rounds.play(owner, 1, "no-stock", target("MYS")))
+      rounds.play(owner, 1, "buy-icbm", buy)
+      rounds.play(owner, 1, "buy-icbm", buy)
+      assertEquals(rounds.lobby(owner)("round")("treasuryHistory")(0)("amount").num.toLong, -10_000_000_000L)
+      status(409)(rounds.play(owner, 1, "hidden-stack", target("JPN")))
+      status(409)(rounds.play(owner, 1, "own-stack", target("SGP")))
+      status(409)(rounds.play(owner, 1, "empty-stack", target("MYS", "tanks")))
+      for item <- Vector("soldiers", "tanks", "industry") do
+        rounds.play(rival, 1, s"buy-$item", Obj("type" -> "purchase", "item" -> item, "country" -> "MYS"))
+      rounds.play(owner, 1, "queue-icbm", target("MYS"))
+      status(409)(rounds.play(owner, 1, "duplicate-stack", target("MYS")))
+      status(409)(rounds.play(owner, 1, "reserved-for-soldiers", target("MYS", "tanks")))
+      rounds.play(other, 1, "buy-other-icbm", buy)
+      rounds.play(other, 1, "queue-later-icbm", target("MYS"))
+      rounds.manage(owner, 1, "pause", 30, "")
+      time += 120_000
+      val reopened = new Rounds(db, game, now, 60_000)
+      assert(!reopened.tick())
+      assertEquals(reopened.lobby(owner)("round")("match")("orders").arr.size, 1)
+      reopened.manage(owner, 1, "resume", 30, "")
+      time += 60_000
+      assert(reopened.tick())
+      reopened.play(owner, 1, "queue-icbm", target("MYS"))
+      val outcome = reopened.lobby(rival)("round")
+      val malaysia = outcome("match")("territories")("MYS")
+      assertEquals(malaysia("soldiers").num.toInt, 0)
+      assertEquals(malaysia("tanks").num.toInt, 1)
+      assert(malaysia("industry").bool)
+      assertEquals(outcome("owners")("MYS").str, "Rival")
+      assert(outcome("ruined").arr.isEmpty)
+      assertEquals(outcome("treasuryHistory")(0)("amount").num.toLong, 1_000_000_000L)
+      assertEquals(outcome("match")("events").arr.count(_("title").str == "ICBM strike in Malaysia resolved"), 1)
+      assertEquals(reopened.lobby(owner)("round")("match")("inventory")("icbm").num.toInt, 0)
+      assertEquals(reopened.lobby(other)("round")("match")("inventory")("icbm").num.toInt, 1)
+    }
+  }
+
+  test("Hyperloop multiplies total income at zero, one, two and five stations") {
+    val game = new Game(data.copy(openingTreasury = 300_000_000_000L))
+    val start = game.start("SGP", "world")
+    assertEquals(game.income(start, true), (500_000_000L, 0, 500_000_000L))
+    status(409)(game.purchase(start, "SGP", "hyperloop"))
+    val one = game.purchase(start, "SGP", "hyperloop", hyperloopEnabled = true)
+    assertEquals(game.income(one, true), (500_000_000L, 1, 550_000_000L))
+    status(409)(game.purchase(one, "SGP", "hyperloop", hyperloopEnabled = true))
+    status(409)(game.purchase(one, "MYS", "hyperloop", hyperloopEnabled = true))
+    val otherCountries = Vector("MYS", "IDN", "THA", "JPN", "KOR")
+    val withComplex = game.purchase(one, "SGP", "industry")
+    val expanded = withComplex.copy(territories = withComplex.territories ++ otherCountries.map(_ -> Territory(true, 0, 0, false)))
+    val two = game.purchase(expanded, "MYS", "hyperloop", hyperloopEnabled = true)
+    assertEquals(game.income(two, true), (3_500_000_000L, 2, 4_235_000_000L))
+    val max = otherCountries.slice(1, 4).foldLeft(two) { (state, country) =>
+      game.purchase(state, country, "hyperloop", hyperloopEnabled = true)
+    }
+    assertEquals(game.income(max, true), (3_500_000_000L, 5, 5_636_785_000L))
+    status(409)(game.purchase(max, "KOR", "hyperloop", hyperloopEnabled = true))
+  }
+
+  test("enabled Hyperloop survives restart, transfers on capture and stops paying after ruin") {
+    var time = 1_000_000L
+    val now = () => time
+    Using.resource(new Database(":memory:")) { db =>
+      val accounts = new Accounts(db, now, Some(host))
+      val game = new Game(data.copy(openingTreasury = 100_000_000_000L))
+      val rounds = new Rounds(db, game, now, 60_000, enableHyperloop = true)
+      val owner = accounts.session(Some(verified(accounts, host, "Owner"))).get
+      val rival = accounts.session(Some(verified(accounts, "rival@bsd48.org", "Rival"))).get
+      rounds.reserve(owner, 1, Some("SGP"))
+      rounds.reserve(rival, 1, Some("MYS"))
+      rounds.manage(owner, 1, "start", 30, "")
+      def buy(country: String, item: String) = Obj("type" -> "purchase", "item" -> item, "country" -> country)
+      rounds.play(rival, 1, "install-station", buy("MYS", "hyperloop"))
+      rounds.play(rival, 1, "install-complex", buy("MYS", "industry"))
+      rounds.play(rival, 1, "buy-nuke", Obj("type" -> "purchase", "item" -> "nuke"))
+      rounds.play(owner, 1, "buy-tanks", buy("SGP", "tanks"))
+      rounds.play(owner, 1, "capture", Obj("type" -> "attack", "from" -> "SGP", "to" -> "MYS", "army" -> "tanks"))
+      val reopened = new Rounds(db, game, now, 60_000)
+      val installed = reopened.lobby(rival)("round")
+      assert(installed("hyperloopEnabled").bool)
+      assertEquals(installed("income")("payout").num.toLong, 1_100_000_000L)
+      time += 60_000
+      assert(reopened.tick())
+      val captured = reopened.lobby(owner)("round")
+      assert(captured("match")("territories")("MYS")("hyperloop").bool)
+      assertEquals(captured("income")("activeStations").num.toInt, 1)
+      assertEquals(captured("treasuryHistory")(0)("amount").num.toLong, 1_650_000_000L)
+      assertEquals(reopened.lobby(rival)("round")("income")("activeStations").num.toInt, 0)
+      reopened.play(rival, 1, "ruin-captured-station", Obj("type" -> "strike", "to" -> "MYS"))
+      time += 60_000
+      assert(reopened.tick())
+      val after = reopened.lobby(owner)("round")
+      assert(!after("match")("territories")("MYS").obj.contains("hyperloop"))
+      assertEquals(after("income")("activeStations").num.toInt, 0)
+      assertEquals(after("treasuryHistory")(0)("amount").num.toLong, 500_000_000L)
+    }
+  }

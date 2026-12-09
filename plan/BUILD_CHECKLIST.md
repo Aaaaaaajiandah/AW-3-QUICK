@@ -99,18 +99,20 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 ## Stage 5 — Add rich items and late-game rules
 
-- [ ] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility.
-- [ ] Implement ICBM as an abstract board action with the agreed stack target. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
+- [x] Populate the [nine rich shop entries](GAME_DESIGN.md#rich-items) with the stated prices and eligibility. Label entries whose gameplay is pending.
+- [x] Implement ICBM as an abstract board action against one scouted rival ground stack. Apply the Europe Pass rule for Türkiye without blocking it as a starting pick.
 - [ ] Implement Fallout Shelter with 20 ground-unit slots and deterministic 75% nuke, 50% V1 and 30% railgun survival outcomes. Verify full capacity, eligibility and the recovery pool.
 - [ ] Implement the Railgun Turret in a country and on a Battleship. Verify the four-map-link limit, four-army cap and legal shot previews.
 - [ ] Implement the ChatGPT auto-commander with proposals, optional auto-orders, player-set budget, clear stop control and one action log. Validate all orders through the normal rules.
-- [ ] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
+- [x] Implement the optional Hyperloop Station and test the total-income multiplier at zero, one, two and the maximum number of active stations.
 - [ ] Add Orbital Strike Cannon III charge, reload, piercing, multiple pending targets, defender alerts and crater state.
 - [ ] Add the $150B Orbital Interceptor. Verify purchases are restricted to the charged response window and that a successful intercept removes the cannon and cancels all pending shots from it.
 - [ ] Add Country Revive using the recorded $300B pre-loss wealth qualification and the agreed fee rule. Verify restored ownership, starter army and income, including the defeated player's last country.
 - [ ] Test simultaneous strike, intercept, pause and revive orders. Verify expired windows, interrupted charges, one-time outcomes and replayed inputs.
 
 **Exit check.** A staging scenario covers a multi-target orbital strike, a successful interception and a valid country revival. Economy playtests measure time to each price tier.
+
+**Local rich-shop tests.** The shop lists all nine items and supports purchases of the ICBM, Europe Pass and optional Hyperloop. Scala tests cover private inventory, a pass expiring with its round, competing orders for the same stack, an ICBM resolving once after pause and restart, and Hyperloop income through capture and ruin. A stack is one ground-army type stationed in a scouted rival country. Hyperloop is opt-in for newly started rounds.
 
 ## Stage 6 — Produce assets and optional 3D aiming
 

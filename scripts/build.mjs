@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { mapCountries, mapNames, neighbors } from '../src/game/board.ts';
 import { artillerySupport, DAILY_INCOME, defendBonus, groundStats, OPENING_TREASURY } from '../src/game/rules.ts';
 import { airSupport, normalCatalog } from '../src/game/normal-shop.ts';
+import { hyperloopLimit, richCatalog } from '../src/game/rich-shop.ts';
 import { seaNeighbors, shipStats } from '../src/game/sea.ts';
 import { neutralGarrison, terrainAt, terrainRules } from '../src/game/terrain.ts';
 
@@ -29,7 +30,7 @@ const seaRoutes = Object.fromEntries(Object.keys(mapNames).map(map => [map, Obje
   mapCountries(map).map(({ id }) => [id, seaNeighbors(map, id)]).filter(([, lanes]) => lanes.length),
 )]));
 await writeFile(join(output, 'game-data.json'), JSON.stringify({
-  maps, countries, catalog: normalCatalog, groundStats, defendBonus, artillerySupport, airSupport, seaRoutes, shipStats,
+  maps, countries, catalog: { ...normalCatalog, ...richCatalog }, hyperloopLimit, groundStats, defendBonus, artillerySupport, airSupport, seaRoutes, shipStats,
   terrain, terrainRules, neutralGarrison, groundSeaLinks,
   dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,
 }));

@@ -371,6 +371,7 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       attack: 'Attack queued for the next day.', defend: 'Defense queued for the next day.', support: 'Support queued for the next day.',
       sail: 'Sailing queued for the next day.', engage: 'Engagement queued for the next day.',
       strike: 'Strike queued for the next day.',
+      icbm: 'ICBM queued for the next day.',
     };
     alert(feedback[fields.type] ?? 'Order sent.');
   }
@@ -411,6 +412,13 @@ export function mountMultiplayer(root: HTMLElement, verification: string | null)
       if (fields.type === 'strike') {
         const target = countryById[fields.to as CountryId];
         if (!target || !window.confirm(`Queue the strike on ${target.name}? A successful strike uses one inventory item.`)) return;
+      }
+      if (fields.type === 'icbm') {
+        const [to, army] = (fields.target ?? '').split('/');
+        const target = countryById[to as CountryId];
+        if (!target || !window.confirm(`Queue the ICBM order in ${target.name}? A successful order uses one inventory item.`)) return;
+        delete fields.target;
+        Object.assign(fields, { to, army });
       }
       void run(button, () => command(fields));
     }

@@ -5,7 +5,8 @@ import scala.collection.mutable
 private[aw3] final class DayOrders(round: Round, game: Game):
   private val next = round.copy(completedDays = round.completedDays + 1)
   private val states = mutable.Map.from(round.players.map(player => player.accountId -> player.state))
-  private val owners = mutable.Map.from(round.ownership.iterator.map((country, player) => country -> player.accountId))
+  private val initialOwners = round.ownership.view.mapValues(_.accountId).toMap
+  private val owners = mutable.Map.from(initialOwners)
   private val ruined = mutable.Set.from(round.ruined)
   private val garrisons = mutable.Map.from(round.garrisons)
   private val orders = round.players.flatMap(player => player.state.orders.map(order => player.accountId -> order)).sortBy(_._2.id)
@@ -34,9 +35,9 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val state = states(id)
     states(id) = state.copy(territories = state.territories.updated(country, territory))
 
-  private def removeArmy(id: Long, country: String, army: String): Unit =
+  private def removeArmy(id: Long, country: String, army: String, count: Int = 1): Unit =
     val key = (id, country, army)
-    val remaining = states(id).territories(country).change(army, -1)
+    val remaining = states(id).territories(country).change(army, -count)
     val guarded = math.min(guards.getOrElse(key, 0), remaining.armies(army))
     guards(key) = guarded
     available(key) = math.min(available.getOrElse(key, 0), remaining.armies(army) - guarded)
@@ -62,6 +63,22 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         report(defender, s"$country ruined", detail)
       case _ =>
         report(attacker, s"Strike on $country canceled", "The country was no longer eligible. The item is available in inventory.")
+
+  private def icbm(attacker: Long, order: Order): Unit =
+    val target = order.to
+    val country = game.data.label(target)
+    val army = game.data.catalog(order.army).name
+    val stack = owners.get(target).filter(id => id != attacker && initialOwners.get(target).contains(id)).map { defender =>
+      (defender, states(defender).territories(target).armies(order.army))
+    }
+    stack match
+      case Some((defender, count)) if count > 0 && states(attacker).icbms > 0 =>
+        states(attacker) = states(attacker).copy(icbms = states(attacker).icbms - 1)
+        removeArmy(defender, target, order.army, count)
+        val detail = s"$count $army ${if count == 1 then "army" else "armies"} removed. $country remains intact."
+        report(attacker, s"ICBM strike in $country resolved", detail)
+        report(defender, s"ICBM strike in $country resolved", detail)
+      case _ => report(attacker, s"ICBM strike in $country canceled", "The stack was no longer eligible. The item is available in inventory.")
 
   private def useArtillery(attacker: Long, target: String): Int =
     val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
@@ -171,7 +188,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     if strike > shield then
       val prior = states(attacker)
       val moved = game.move(prior, order, next.day, blocked = false)
-      states(attacker) = moved.copy(territories = moved.territories.updated(order.to, moved.territories(order.to).copy(industry = defending.industry)),
+      val captured = moved.territories(order.to).copy(industry = defending.industry, hyperloop = defending.hyperloop)
+      states(attacker) = moved.copy(territories = moved.territories.updated(order.to, captured),
         events = prior.events)
       clearCountry(defender, order.to)
       owners(order.to) = attacker
@@ -196,6 +214,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       report(id, s"Order to $target canceled", "The destination is ruined.")
     else if !owners.get(order.from).contains(id) || armies <= 0 then
       report(id, s"Order to $target canceled", "The assigned army was unavailable when the order resolved.")
+    else if !game.canEnter(states(id), order.to) then
+      report(id, s"Order to $target canceled", "A Europe Pass is required to enter Türkiye.")
     else if !game.data.groundApproach(round.map, order) then
       report(id, s"Order to $target canceled", "Tanks cannot enter rugged terrain by sea.")
     else
@@ -217,6 +237,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         case "move" | "attack" => execute(id, order)
         case "sail" | "engage" => naval.execute(id, order)
         case "strike" => strike(id, order.to)
+        case "icbm" => icbm(id, order)
         case _ => ()
     }
     support.foreach { (id, order) =>
@@ -224,5 +245,5 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         val kind = game.data.catalog(order.army).name
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
-    next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day))),
+    next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),
       ruined = ruined.toSet, garrisons = garrisons.toMap)

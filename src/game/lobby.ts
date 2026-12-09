@@ -28,7 +28,7 @@ export type RoundAction = 'map' | 'start' | 'pause' | 'resume' | 'end' | 'new';
 export type RoundStanding = { rank: number; displayName: string; countries: number; treasury: number };
 export type RoundAudit = { action: RoundAction | 'time-limit'; actor: string; at: number };
 export type TreasuryEntry = { day: number; description: string; amount: number; balance: number };
-export type CountryContact = { units: Record<RoundArmy, number>; industry: boolean; airDefense: boolean };
+export type CountryContact = { units: Record<RoundArmy, number>; industry: boolean; airDefense: boolean; hyperloop: boolean };
 export type RoundView = {
   id: number;
   map: MapId;
@@ -40,6 +40,8 @@ export type RoundView = {
   activeMs: number;
   owners: Partial<Record<CountryId, string>>;
   match: Match<RoundOrderItem> | null;
+  hyperloopEnabled: boolean;
+  income: { base: number; activeStations: number; payout: number } | null;
   airfields: CountryId[];
   ruined: CountryId[];
   visibility: { land: CountryId[]; sea: CountryId[] };

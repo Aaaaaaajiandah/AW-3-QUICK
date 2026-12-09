@@ -30,6 +30,10 @@ Open [the local game](http://127.0.0.1:4173). `npm run dev` builds the browser f
 
 Country control appears on the shared map. Inspect a neighboring country to see its scouted units and structures. Ports and fleets reveal nearby waters, and a Destroyer can detect submarines in its own zone. A capture updates scouting and income at the day boundary.
 
+Open **Rich shop** to buy a $1B Europe Pass or a $10B ICBM. Ground moves and attacks into Türkiye require a pass unless you already control it. Türkiye remains available as a starting choice. An ICBM order targets one scouted rival ground stack of the selected unit type at the next day boundary.
+
+Set `AW3_ENABLE_HYPERLOOP=true` before starting the server to enable $30B Hyperloop Stations in newly started rounds. Select an owned country to purchase one station there. The **Treasury ledger** shows the base payout multiplied by 1.1 for each active station, up to five. A captured station transfers with its country. If you control more than five stations after a capture, five count toward the payout.
+
 Soldiers have 2 attack and 1 defense. Tanks have 3 attack and 2 defense. Each stationed army adds its defense to the country, and a queued **Defend** adds 1 for that resolution. An attack above the total captures the country and takes over its complex. A tie removes the attacking army and one defender while the country stays with its owner. A weaker attack loses the attacking army. If another order captures the target first, the attack resolves against the current rival controller or cancels if the target is friendly.
 
 Neutral countries start with one garrison unit. **Move** into a neutral country to contest it, and check the route preview for garrison defense. Rugged terrain grants defenders +1, lowers Tank attack by 1, and blocks Tank landings by sea. A tie removes one garrison unit along with the attacking army.
