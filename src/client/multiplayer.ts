@@ -6,6 +6,7 @@ import { money } from '../game/rules.ts';
 import { mountLobbyPicker } from './lobby-picker.ts';
 import { mountRoundBoard } from './round-board.ts';
 import { mountScene, sceneNames, type createSceneGallery } from './cinematics.ts';
+import type { Soundtrack } from './soundtrack.ts';
 
 type AccountResponse = { account: AccountSession | null; localAdminAvailable: boolean };
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
@@ -42,7 +43,8 @@ const accessActions: Record<AdminAction | 'owner', string> = {
 const freshLinkButton = '<button class="button secondary" type="button" data-account="fresh-link">Get fresh sign-in link</button>';
 
 export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HTMLElement, resultScene: HTMLElement,
-  verification: string | null, gallery: ReturnType<typeof createSceneGallery>, navigate: (view: GameScreen) => void) {
+  verification: string | null, gallery: ReturnType<typeof createSceneGallery>, navigate: (view: GameScreen) => void,
+  soundtrack: Soundtrack) {
   let view: GameScreen | null = null;
   const movesAccess = moves.querySelector<HTMLElement>('#moves-access')!;
   const roundMoves = moves.querySelector<HTMLElement>('#round-moves')!;
@@ -81,6 +83,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
 
   function updateScreenAccess() {
     const phase = lobby?.round.phase;
+    soundtrack.setMusic(view === 'shop' ? 'shop' : phase && phase !== 'lobby' ? 'map' : 'lobby');
     const accessDetail = !ready ? 'Checking your session…'
       : !account ? 'Sign in on Map to join a round.'
       : waiting ? 'Return to Map to finish signing in.'
@@ -335,7 +338,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
       render(true);
       connect();
     });
-    introPlayer = mountScene(slot, { kind: 'intro' }, { finish: () => finish('completed'), skip: () => finish('skipped') });
+    introPlayer = mountScene(slot, { kind: 'intro' }, soundtrack, { finish: () => finish('completed'), skip: () => finish('skipped') });
   }
 
   function closeResultScene() {
@@ -351,7 +354,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     if (!cue) return;
     const finish = () => { closeResultScene(); showResultScene(); };
     resultScene.hidden = false;
-    resultPlayer = mountScene(resultScene, cue, { compact: true, skip: finish, onEnd: finish });
+    resultPlayer = mountScene(resultScene, cue, soundtrack, { compact: true, skip: finish, onEnd: finish });
   }
 
   function disconnect() {
@@ -484,6 +487,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
   async function reserve(country: string | null) {
     if (!lobby) return;
     receive(await api<LobbySnapshot>('lobby/reservation', { country, roundId: String(lobby.round.id) }));
+    soundtrack.cue('order');
     alert(country ? `Reserved ${countryById[country as CountryId].name}.` : 'Seat released.');
   }
 
@@ -495,6 +499,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
       ...(skip ? { requestId: crypto.randomUUID() } : {}),
     }, skip);
     receive(next);
+    if (action === 'start') soundtrack.cue('order');
     if (skip) alert(next.round.phase === 'ended' ? 'Advanced through the final day. The round has ended.'
       : `Advanced to Day ${next.round.day}${next.round.phase === 'paused' ? ' · Round paused' : ''}.`);
     else alert(actionNames[action] + '.');
@@ -510,6 +515,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     receive(await api<LobbySnapshot>('round/command', {
       ...fields, roundId: String(lobby.round.id), requestId: crypto.randomUUID(),
     }, true));
+    soundtrack.cue(fields.type === 'purchase' ? 'purchase' : 'order');
     const feedback: Record<string, string> = {
       purchase: 'Purchase complete.', cancel: 'Order canceled.', move: 'Movement queued for the next day.',
       attack: 'Occupation queued for the next day.', raid: 'Attack-only order queued for the next day.',

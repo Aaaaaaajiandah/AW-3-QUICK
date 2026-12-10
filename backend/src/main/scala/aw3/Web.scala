@@ -19,7 +19,8 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
   private val HostPattern = "(?:127\\.0\\.0\\.1|localhost)(?::[0-9]{1,5})?".r
   private val RoundActions = Set("map", "start", "pause", "resume", "end", "new", "skip-days")
   private val AdminActions = Set("invite", "cancel", "revoke", "accept")
-  private val mime = Map("html" -> "text/html", "css" -> "text/css", "js" -> "text/javascript", "json" -> "application/json")
+  private val mime = Map("html" -> "text/html", "css" -> "text/css", "js" -> "text/javascript", "json" -> "application/json",
+    "mp3" -> "audio/mpeg")
   private val root = staticRoot.toAbsolutePath.normalize()
   private val executor = Executors.newCachedThreadPool()
   private val scheduler = Executors.newSingleThreadScheduledExecutor()
@@ -309,7 +310,7 @@ final class Web(db: Database, accounts: Accounts, rounds: Rounds, data: GameData
     if file == root || !file.startsWith(root) || !Files.isRegularFile(file) then throw RequestError(404, "File unavailable.")
     val contentType = mime.getOrElse(file.getFileName.toString.split('.').last, throw RequestError(404, "File unavailable."))
     val headers = exchange.getResponseHeaders
-    headers.set("Content-Type", s"$contentType; charset=utf-8")
+    headers.set("Content-Type", if contentType == "audio/mpeg" then contentType else s"$contentType; charset=utf-8")
     headers.set("Content-Security-Policy", "default-src 'self'; base-uri 'none'; object-src 'none'; form-action 'self'")
     if method == "HEAD" then
       headers.set("Content-Length", Files.size(file).toString)

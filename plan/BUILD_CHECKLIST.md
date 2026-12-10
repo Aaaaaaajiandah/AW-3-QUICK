@@ -146,7 +146,7 @@ Use this checklist with the [game design and complete country roster](GAME_DESIG
 
 - [ ] Approve storyboards, captions, sound, and reduced-motion alternatives for the first-account intro, orbital strike, orbital intercepted and country revive.
 - [x] Produce the four captioned sequences with the same globe and unit artwork, clear playback controls and a skip action. Include a public preview gallery and private round replays.
-- [ ] Finalize original audio and the cutscene asset inventory.
+- [x] Add original lobby, map, and shop themes, plus a synchronized score for each cutscene. Track the audio assets in the README.
 - [x] Trigger the intro after first account verification and save completed or skipped status. Verify a new login respects that status.
 - [x] Connect special scenes to committed match events only. Show pre-impact alerts separately during the orbital response window.
 - [ ] Verify affected players see each resolved event once, with an event feed entry for missed scenes. Test skipping, reconnecting, slow media loads and reduced-motion mode.

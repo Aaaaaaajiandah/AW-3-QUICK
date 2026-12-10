@@ -4,6 +4,7 @@ import { richCatalog } from './game/rich-shop.ts';
 import { icon, iconPaths } from './client/icons.ts';
 import { mountMultiplayer, type GameScreen } from './client/multiplayer.ts';
 import { createSceneGallery } from './client/cinematics.ts';
+import { createSoundtrack } from './client/soundtrack.ts';
 
 const screens: Record<GameScreen, HTMLElement> = {
   map: document.getElementById('map-screen')!,
@@ -15,9 +16,11 @@ const aliases: Partial<Record<string, keyof typeof iconPaths>> = {
   nuke: 'treasury', icbm: 'railgun', europePass: 'flag', commander: 'orders', revive: 'reset',
 };
 const verification = new URLSearchParams(location.hash.slice(1)).get('verify');
-const gallery = createSceneGallery();
+const soundtrack = createSoundtrack();
+soundtrack.bind(document.querySelector<HTMLButtonElement>('#sound-toggle')!);
+const gallery = createSceneGallery(soundtrack);
 const game = mountMultiplayer(screens.map, screens.moves, screens.shop, document.querySelector('[data-result-scene]')!,
-  verification, gallery, navigate);
+  verification, gallery, navigate, soundtrack);
 
 function navigate(screen: GameScreen, focus = false) {
   for (const [name, panel] of Object.entries(screens)) panel.hidden = name !== screen;

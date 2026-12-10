@@ -27,6 +27,8 @@ const paths = {
   flatMap: '<path d="m3 6 6-2 6 2 6-2v14l-6 2-6-2-6 2zm6-2v14m6-12v14"/>',
   globe: '<circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="4" ry="8"/><path d="M4 12h16"/>',
   crosshair: '<circle cx="12" cy="12" r="7"/><path d="M12 2v5m0 10v5M2 12h5m10 0h5"/>',
+  sound: '<path d="M3 9v6h4l5 4V5L7 9H3zm12 0a4 4 0 0 1 0 6m2-8a7 7 0 0 1 0 10"/>',
+  mute: '<path d="M3 9v6h4l5 4V5L7 9H3zm12 1 5 5m0-5-5 5"/>',
 } as const;
 
 export const iconPaths = paths;

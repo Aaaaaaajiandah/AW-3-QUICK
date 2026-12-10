@@ -5,8 +5,9 @@ import { WorldGlobe, globeView } from './world-globe.ts';
 import { fetchGeometry } from './map.ts';
 import { escapeHtml } from './dom.ts';
 import { icon } from './icons.ts';
+import type { SceneAudio } from './soundtrack.ts';
 
-type Playback = { title: string; compact?: boolean; skip?: () => void; onEnd?: () => void };
+type Playback = { title: string; score: SceneAudio; compact?: boolean; skip?: () => void; onEnd?: () => void };
 
 const timing = { strike: { duration: 8800, outcome: 4700 }, intercept: { duration: 8200, outcome: 4300 },
   revive: { duration: 8500, outcome: 5200 } };
@@ -158,6 +159,7 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   function finish() {
     ended = true;
     renderer?.finish();
+    options.score.stop();
     article.classList.remove('outcome-playing', 'outcome-paused');
     control('toggle').textContent = 'Replay';
     for (const action of ['prev', 'toggle', 'next']) control(action).hidden = motion.matches;
@@ -175,6 +177,7 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
     article.classList.toggle('outcome-paused', paused);
     renderer?.start(offset);
     if (paused) renderer?.pause();
+    options.score.play(offset, paused);
     control('toggle').textContent = paused ? 'Resume' : 'Pause';
     caption(offset >= outcome);
   }
@@ -188,7 +191,7 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   article.querySelector('.outcome-caption-cue')!.addEventListener('animationend', () => caption(true));
   article.addEventListener('click', event => {
     const action = (event.target as Element).closest<HTMLButtonElement>('[data-play]')?.dataset.play;
-    if (action === 'skip') options.skip?.();
+    if (action === 'skip') { options.score.stop(); options.skip?.(); }
     else if (action === 'prev') play(0, paused && !ended);
     else if (action === 'next') play(outcome, paused && !ended);
     else if (action === 'toggle') {
@@ -196,8 +199,13 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
       else {
         paused = !paused;
         article.classList.toggle('outcome-paused', paused);
-        if (paused) renderer?.pause();
-        else renderer?.resume();
+        if (paused) {
+          renderer?.pause();
+          options.score.pause();
+        } else {
+          renderer?.resume();
+          options.score.resume();
+        }
         control('toggle').textContent = paused ? 'Resume' : 'Pause';
       }
     }
@@ -205,5 +213,5 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   motion.addEventListener('change', motionChanged);
   if (motion.matches) finish();
   else play();
-  return { dispose() { renderer?.dispose(); motion.removeEventListener('change', motionChanged); } };
+  return { dispose() { options.score.stop(); renderer?.dispose(); motion.removeEventListener('change', motionChanged); } };
 }

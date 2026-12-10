@@ -4,6 +4,8 @@ AW3 runs shared rounds on the 200-entry World globe or the 19-country Asia Pacif
 
 **Moves** holds army and fleet orders, inventory, targeting controls, the order queue, and recent activity. **Shop** lists every item and opens purchases once you join a running round. When an action uses the map, choose a highlighted country to set its destination or target.
 
+Use the speaker button in the header or Cutscenes to enable sound. AW3 has original lobby, map, and shop themes, four cutscene scores, and short cues for purchases and orders. The stereo tracks are stored in `public/audio/`.
+
 ## Run the playtest
 
 Use Node.js 24 or later for the TypeScript client build and JDK 17 with sbt for the Scala backend.

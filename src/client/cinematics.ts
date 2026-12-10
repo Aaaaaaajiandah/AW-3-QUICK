@@ -4,11 +4,12 @@ import { escapeHtml } from './dom.ts';
 import { mountCinemaRenderer } from './cinema-renderer.ts';
 import { mountOutcomeScene } from './cinema-outcomes.ts';
 import { fetchGeometry } from './map.ts';
+import type { SceneAudio, Soundtrack } from './soundtrack.ts';
 import { globeView, WorldGlobe } from './world-globe.ts';
 
 type Scene = SceneCue | { kind: 'intro' };
 type Kind = Scene['kind'];
-type SceneOptions = { finish?: () => void; skip?: () => void; onEnd?: () => void; compact?: boolean };
+type SceneOptions = { finish?: () => void; skip?: () => void; onEnd?: () => void; compact?: boolean; foreground?: boolean };
 
 export const sceneNames = {
   intro: 'AW3 intro', strike: 'Orbital strike', intercept: 'Orbital interception', revive: 'Country revival',
@@ -77,7 +78,7 @@ function mountIntroArtwork(root: HTMLElement) {
   drawLand(globe, root.querySelector('.aw3-intro-land')!);
 }
 
-function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
+function mountTitleIntro(root: HTMLElement, options: SceneOptions, score: SceneAudio) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   root.innerHTML = `<article class="cinema aw3-intro" aria-label="AW3 intro">
     <div class="aw3-intro-screen"></div>
@@ -99,6 +100,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
   function revealTitle() {
     article.classList.remove('aw3-intro-playing', 'aw3-intro-paused');
     renderer?.finish();
+    score.stop();
     playback.hidden = motion.matches;
     playback.textContent = 'Replay';
     if (finish) finish.hidden = false;
@@ -107,6 +109,7 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
   function startReel() {
     article.classList.add('aw3-intro-playing');
     renderer?.start();
+    score.play();
     playback.hidden = false;
     playback.textContent = 'Pause';
     if (finish) finish.hidden = true;
@@ -123,15 +126,20 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
       return;
     }
     const paused = article.classList.toggle('aw3-intro-paused');
-    if (paused) renderer?.pause();
-    else renderer?.resume();
+    if (paused) {
+      renderer?.pause();
+      score.pause();
+    } else {
+      renderer?.resume();
+      score.resume();
+    }
     playback.textContent = paused ? 'Resume' : 'Pause';
   });
   title.addEventListener('animationend', event => {
     if (event.animationName === 'aw3-title-reveal') revealTitle();
   });
   finish?.addEventListener('click', () => options.finish?.());
-  skip?.addEventListener('click', () => options.skip?.());
+  skip?.addEventListener('click', () => { score.stop(); options.skip?.(); });
   motion.addEventListener('change', updateMotion);
   if (motion.matches) revealTitle();
   else startReel();
@@ -139,36 +147,45 @@ function mountTitleIntro(root: HTMLElement, options: SceneOptions) {
     dispose() {
       motion.removeEventListener('change', updateMotion);
       renderer?.dispose();
+      score.stop();
       article.classList.remove('aw3-intro-playing', 'aw3-intro-paused');
     },
   };
 }
 
-export function mountScene(root: HTMLElement, scene: Scene, options: SceneOptions = {}) {
-  if (scene.kind === 'intro') return mountTitleIntro(root, options);
-  return mountOutcomeScene(root, scene, { ...options, title: sceneNames[scene.kind] });
+export function mountScene(root: HTMLElement, scene: Scene, soundtrack: Soundtrack, options: SceneOptions = {}) {
+  const score = soundtrack.scene(scene.kind, options.foreground);
+  if (scene.kind === 'intro') return mountTitleIntro(root, options, score);
+  return mountOutcomeScene(root, scene, { ...options, title: sceneNames[scene.kind], score });
 }
 
-export function createSceneGallery() {
+export function createSceneGallery(soundtrack: Soundtrack) {
   const dialog = document.createElement('dialog');
   dialog.className = 'cinema-gallery';
   dialog.setAttribute('aria-labelledby', 'cinema-gallery-title');
-  dialog.innerHTML = `<header><h2 id="cinema-gallery-title">Cutscenes</h2><button class="button secondary" type="button" data-close-gallery>Close</button></header>
+  dialog.innerHTML = `<header><h2 id="cinema-gallery-title">Cutscenes</h2><div>
+    <button class="icon-button audio-toggle" type="button" aria-label="Sound" aria-pressed="false" data-gallery-sound></button>
+    <button class="button secondary" type="button" data-close-gallery>Close</button></div></header>
     <label>Choose a cutscene<select>${Object.entries(sceneNames).map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('')}</select></label>
     <div data-gallery-view></div>`;
   document.body.append(dialog);
+  soundtrack.bind(dialog.querySelector<HTMLButtonElement>('[data-gallery-sound]')!);
   const selection = dialog.querySelector('select')!;
   const screen = dialog.querySelector<HTMLElement>('[data-gallery-view]')!;
   let player: ReturnType<typeof mountScene> | null = null;
   function show(cue?: SceneCue) {
     player?.dispose();
     const kind = selection.value as Kind;
-    player = mountScene(screen, cue ?? (kind === 'intro' ? { kind } : { kind, id: 'preview', country: sampleCountries[kind] }),
-      { skip: () => dialog.close() });
+    player = mountScene(screen, cue ?? (kind === 'intro' ? { kind } : { kind, id: 'preview', country: sampleCountries[kind] }), soundtrack,
+      { foreground: true, skip: () => dialog.close() });
   }
   selection.addEventListener('change', () => show());
   dialog.querySelector('[data-close-gallery]')!.addEventListener('click', () => dialog.close());
-  dialog.addEventListener('close', () => player?.dispose());
+  dialog.addEventListener('close', () => {
+    if (dialog.open) return;
+    player?.dispose();
+    player = null;
+  });
   return {
     open(cue?: SceneCue) {
       selection.value = cue?.kind ?? 'intro';
