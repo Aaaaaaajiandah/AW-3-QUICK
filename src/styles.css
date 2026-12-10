@@ -61,6 +61,9 @@ svg { display: block; }
 .orbit-unit.interceptor circle { stroke: #7fcee9; }
 .orbit-unit text { fill: var(--color-ink); stroke: var(--color-bg); stroke-width: 4; paint-order: stroke; font-size: 11px; font-weight: 700; }
 .orbit-note { position: absolute; left: 13px; bottom: 36px; padding: 4px 8px; color: var(--color-ink); background: var(--color-bg); border-radius: var(--radius-control); font-size: .76rem; pointer-events: none; }
+.map-orbit-inset { position: absolute; bottom: 10px; right: 10px; width: clamp(96px, 23%, 160px); padding: 4px; border: 1px solid var(--color-line); border-radius: var(--radius-control); background: var(--color-bg); pointer-events: none; }
+.map-orbit-inset span { position: absolute; margin: 2px 4px; color: var(--color-muted); font-size: .72rem; }
+.map-orbit-inset svg { display: block; width: 100%; }
 .map-assets { pointer-events: none; }
 .map-movements, .map-reticle { pointer-events: none; }
 .map-movements circle { fill: var(--color-panel); stroke: var(--color-owned); stroke-width: 1.5; }

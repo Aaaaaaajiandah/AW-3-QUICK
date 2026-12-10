@@ -128,15 +128,26 @@ test('the orbit preview draws both spacecraft on their tracks', () => {
   assert.equal(globe.drawOrbit('fixture', 1), '');
 });
 
-test('live spacecraft show at a fixed screen size and disappear behind Earth', () => {
+test('live spacecraft follow their own tracks at a fixed screen size and pass behind Earth', () => {
   const globe = new WorldGlobe();
   globe.face(0, 0);
   const base = globeVector(0, 0);
-  const cannon = globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 0.25);
-  assert.match(cannon, /<path class="orbit-track"/);
+  const cannon = globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 0.25, 0);
+  const later = globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 0.25, 4_000);
+  const path = (markup: string) => markup.match(/d="([^"]+)"/)?.[1];
+  assert.match(cannon, /<path class="orbit-track orbital"/);
+  assert.ok((path(cannon)?.match(/L/g)?.length ?? 0) > 30);
+  assert.equal(path(cannon), path(later));
+  assert.notEqual(cannon.match(/translate([^)]+)/)?.[0], later.match(/translate([^)]+)/)?.[0]);
   assert.match(cannon, /scale\(0.25\)/);
   assert.match(cannon, /#fixture-orbital/);
-  assert.match(globe.liveOrbital(base, 'interceptor', 'Interceptor', 'fixture', 1), /#fixture-interceptor/);
-  globe.face(180, 0);
-  assert.equal(globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 1), '');
+  assert.match(later, /#fixture-orbital/);
+  const interceptor = globe.liveOrbital(base, 'interceptor', 'Interceptor', 'fixture', 1, 32_500);
+  assert.match(interceptor, /#fixture-interceptor/);
+  assert.notEqual(path(interceptor), path(cannon));
+  globe.face(64, 36);
+  assert.match(globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 1, 0), /#fixture-orbital/);
+  const behind = globe.liveOrbital(base, 'orbital', 'Cannon', 'fixture', 1, 45_000);
+  assert.match(behind, /<path class="orbit-track orbital"/);
+  assert.doesNotMatch(behind, /#fixture-orbital/);
 });

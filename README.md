@@ -34,7 +34,7 @@ When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin 
 
 Country control appears on the shared map. Inspect a neighboring country to see its scouted units and structures. Ports and fleets reveal nearby waters, and a Destroyer can detect submarines in its own zone. A capture updates scouting and income at the day boundary.
 
-Drag World to rotate the globe. The map toolbar can switch it to a flat map, which you can drag to pan. Use the wheel, pinch, or zoom buttons to get up to 96× magnification. With the map focused, use arrow keys to turn or pan, `+` and `-` to zoom, and `Home` to zoom out. A close view draws one full-size icon per visible unit or stationary structure. The **Orbit preview** button shows the planned Cannon III and Interceptor on their tracks above the globe.
+Drag World to rotate the globe. The map toolbar can switch it to a flat map, which you can drag to pan. Use the wheel, pinch, or zoom buttons to get up to 96× magnification. With the map focused, use arrow keys to turn or pan, `+` and `-` to zoom, and `Home` to zoom out. A close view draws one full-size icon per visible unit or stationary structure. Live cannons and interceptors follow tracks around the globe. Flat and regional maps show them in an **Orbit** inset. Use **Orbit view** to zoom out and see the tracks.
 
 Open **Rich shop** to buy a $1B Europe Pass or a $10B ICBM. Ground moves and attacks into Türkiye require a pass unless you already control it. Türkiye remains available as a starting choice. An ICBM order targets one scouted rival ground stack of the selected unit type at the next day boundary.
 
