@@ -17,7 +17,7 @@ const aliases: Partial<Record<string, keyof typeof iconPaths>> = {
 };
 const verification = new URLSearchParams(location.hash.slice(1)).get('verify');
 const soundtrack = createSoundtrack();
-soundtrack.bind(document.querySelector<HTMLButtonElement>('#sound-toggle')!);
+soundtrack.bind(document.querySelector<HTMLDetailsElement>('#sound-toggle')!);
 const gallery = createSceneGallery(soundtrack);
 const game = mountMultiplayer(screens.map, screens.moves, screens.shop, document.querySelector('[data-result-scene]')!,
   verification, gallery, navigate, soundtrack);

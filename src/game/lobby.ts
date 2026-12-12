@@ -26,6 +26,8 @@ export type AdminAccess = {
 
 export type RoundPhase = 'lobby' | 'running' | 'paused' | 'ended';
 export type Movement = { from: CountryId; to: CountryId; unit: RoundArmy | Ship; yours: boolean };
+export type MovementCue = 'march' | 'tank' | 'aircraft' | 'ship';
+export type BattleSite = { at: CountryId; kind: 'ground' | 'naval' | 'strike'; day: number };
 export type SceneCue = { id: string; kind: 'strike' | 'intercept' | 'revive'; country: CountryId };
 export type RoundAction = 'map' | 'start' | 'pause' | 'resume' | 'end' | 'new' | 'skip-days';
 export type RoundStanding = { rank: number; displayName: string; countries: number; treasury: number };
@@ -54,6 +56,8 @@ export type RoundView = {
   durationDays: number;
   activeMs: number;
   completedDays: number;
+  resolutionAudio: Record<MovementCue | 'battle', number>;
+  battleSites: BattleSite[];
   movements: Movement[];
   scenes: SceneCue[];
   orbital: OrbitalView;

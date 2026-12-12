@@ -4,7 +4,8 @@ import java.text.Collator
 import java.util.{Locale, UUID}
 import ujson.{Arr, Null, Obj, Value}
 
-final case class Player(accountId: Long, displayName: String, country: String, state: MatchState)
+final case class Player(accountId: Long, displayName: String, country: String, state: MatchState,
+    resolutionAudio: ResolutionAudio = ResolutionAudio(), battleSites: Vector[BattleSite] = Vector.empty)
 final case class Round(id: Long, map: String, revision: Long, phase: String, dayMs: Long, durationDays: Int,
     completedDays: Int, activeMs: Long, runningSince: Option[Long], nextOrderId: Long, players: Vector[Player],
     ruined: Set[String] = Set.empty, garrisons: Map[String, Int] = Map.empty, hyperloopEnabled: Boolean = false,
@@ -94,7 +95,8 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
     "losses" -> Obj.from(round.losses.iterator.map((country, loss) => country -> loss.encode)),
     "movements" -> Arr.from(round.movements.map(_.encode)), "scenes" -> Arr.from(round.scenes.map(_.encode)),
     "players" -> Arr.from(round.players.map(player => Obj("accountId" -> jsonNumber(player.accountId),
-      "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state))))
+      "displayName" -> player.displayName, "country" -> player.country, "match" -> MatchState.encode(player.state),
+      "resolutionAudio" -> player.resolutionAudio.encode, "battleSites" -> Arr.from(player.battleSites.map(_.encode)))))
   )
 
   private def createLobby(): Round =
@@ -111,7 +113,9 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       if phase == "lobby" && db.one("SELECT 1 FROM reservations LIMIT 1")(_.getInt(1)).isEmpty then "world" else "asia-pacific"
     }(_.str)
     val players = json("players").arr.toVector.map { row =>
-      Player(row("accountId").num.toLong, row("displayName").str, row("country").str, MatchState.decode(row("match"), map))
+      Player(row("accountId").num.toLong, row("displayName").str, row("country").str, MatchState.decode(row("match"), map),
+        row.obj.get("resolutionAudio").fold(ResolutionAudio())(ResolutionAudio.decode),
+        row.obj.get("battleSites").toVector.flatMap(_.arr.map(BattleSite.decode)))
     }
     val installations = json.get("unoccupiedInstallations").toVector.flatMap(_.obj.iterator.map { (country, assets) =>
       country -> Installations.decode(assets)
@@ -212,6 +216,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
   def lobby(account: Account): Obj =
     val round = current()
     val visibility = new RoundVisibility(round, account.id, game.data)
+    val player = round.players.find(_.accountId == account.id)
     val elapsed = round.elapsed(now())
     val seats = db.rows("""SELECT r.account_id,r.country,a.display_name FROM reservations r JOIN accounts a
       ON a.id = r.account_id ORDER BY r.country""")(row => (row.getLong(1), row.getString(2), row.getString(3)))
@@ -226,8 +231,11 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(elapsed),
         "completedDays" -> round.completedDays,
+        "resolutionAudio" -> player.fold(ResolutionAudio())(_.resolutionAudio).encode,
+        "battleSites" -> Arr.from(player.toVector.flatMap(_.battleSites).map(_.encode)),
         "movements" -> Arr.from(round.movements.filter(move => move.owner == account.id ||
-          (!move.naval && visibility.land(move.from) && visibility.land(move.to))).take(80).map(_.view(account.id))),
+          (!move.naval && !game.data.airSupport.contains(move.unit) &&
+            visibility.land(move.from) && visibility.land(move.to))).take(80).map(_.view(account.id))),
         "scenes" -> Arr.from(round.scenes.filter(_.recipients(account.id)).map(_.view)),
         "orbital" -> Orbital.view(round, account.id, visibility.land, elapsed),
         "revivals" -> CountryRevive.view(round, account.id, game.data.catalog("revive").price),

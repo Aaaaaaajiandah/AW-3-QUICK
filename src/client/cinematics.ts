@@ -164,12 +164,12 @@ export function createSceneGallery(soundtrack: Soundtrack) {
   dialog.className = 'cinema-gallery';
   dialog.setAttribute('aria-labelledby', 'cinema-gallery-title');
   dialog.innerHTML = `<header><h2 id="cinema-gallery-title">Cutscenes</h2><div>
-    <button class="icon-button audio-toggle" type="button" aria-label="Sound" aria-pressed="false" data-gallery-sound></button>
+    <details class="sound-settings" data-gallery-sound></details>
     <button class="button secondary" type="button" data-close-gallery>Close</button></div></header>
     <label>Choose a cutscene<select>${Object.entries(sceneNames).map(([id, label]) => `<option value="${id}">${escapeHtml(label)}</option>`).join('')}</select></label>
     <div data-gallery-view></div>`;
   document.body.append(dialog);
-  soundtrack.bind(dialog.querySelector<HTMLButtonElement>('[data-gallery-sound]')!);
+  soundtrack.bind(dialog.querySelector<HTMLDetailsElement>('[data-gallery-sound]')!);
   const selection = dialog.querySelector('select')!;
   const screen = dialog.querySelector<HTMLElement>('[data-gallery-view]')!;
   let player: ReturnType<typeof mountScene> | null = null;

@@ -1,6 +1,7 @@
 import { hasCountry, mapCountries, mapCountry, neighbors, practiceMap, type CountryId, type LinkKind, type MapId } from '../game/board.ts';
 import type { Match } from '../game/rules.ts';
-import type { Movement } from '../game/lobby.ts';
+import type { BattleSite, Movement } from '../game/lobby.ts';
+import { isAircraft } from '../game/normal-shop.ts';
 import { escapeHtml } from './dom.ts';
 import { icon, iconPaths } from './icons.ts';
 import { assetPins, visibleAssets, type MapContacts } from './map-assets.ts';
@@ -10,7 +11,9 @@ import { globeView, WorldGlobe } from './world-globe.ts';
 
 type Geometry = { id: string; path: string; disputed?: boolean };
 type Route = { from: CountryId; to: CountryId; kind: LinkKind; queued?: boolean };
-type MovingPin = { unit: keyof typeof iconPaths; from: CountryId; to: CountryId; arc: ReturnType<typeof globeRoute>; offset: number; yours: boolean };
+type MovingPin = { unit: keyof typeof iconPaths; from: CountryId; to: CountryId; arc: ReturnType<typeof globeRoute>;
+  offset: number; yours: boolean; air: boolean };
+const battleLabels = { ground: 'BATTLE', naval: 'NAVAL BATTLE', strike: 'STRIKE' } as const;
 
 const viewBoxes = { 'asia-pacific': { width: 960, height: 600 }, world: { width: 1440, height: 720 } };
 const globeCenter = `cx="${globeView.width / 2}" cy="${globeView.height / 2}"`;
@@ -79,6 +82,8 @@ export class GameMap {
   private movementFrame = 0;
   private movementStarted = 0;
   private moving: MovingPin[] = [];
+  private battleTimer = 0;
+  private battles: { site: BattleSite; marker: SVGGElement }[] = [];
   private aimTargets: ReadonlySet<CountryId> | null = null;
   private shapes: SVGPathElement[] = [];
   private anchors = new Map<CountryId, ReturnType<typeof globeVector>>();
@@ -125,7 +130,7 @@ export class GameMap {
         const countryLabel = offset ? `<text class="map-label" x="${offset[0]}" y="${offset[1]}" aria-hidden="true">${mapLabel[country.id] ?? country.name}</text>` : '';
         const hit = map === 'world' ? (country.marker ? 6 : 4) : 12;
         return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}${countryLabel}<svg class="map-reticle" x="-13" y="-13" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${iconPaths.crosshair}</svg></g>`;
-      }).join('')}</g><g class="globe-orbits" aria-hidden="true"></g>`;
+      }).join('')}</g><g class="map-battles" aria-hidden="true"></g><g class="globe-orbits" aria-hidden="true"></g>`;
     this.orbitLayer = this.svg.querySelector('.globe-orbits')!;
     this.orbitInset = document.createElement('div');
     this.orbitInset.className = 'map-orbit-inset';
@@ -282,15 +287,17 @@ export class GameMap {
   }
 
   animateMovements(movements: Movement[]) {
-    if (!movements.length || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     cancelAnimationFrame(this.movementFrame);
+    this.svg.querySelector('.map-movements')!.replaceChildren();
+    if (!movements.length || this.reducedMotion.matches) return;
     this.movementStarted = performance.now();
     this.moving = movements.flatMap(({ from, to, unit, yours }, index) => {
       const start = this.anchors.get(from);
       const end = this.anchors.get(to);
       const glyph = unit === 'railgunBattleship' ? 'battleship' : unit;
       if (!start || !end || !Object.hasOwn(iconPaths, glyph)) return [];
-      return [{ from, to, unit: glyph, arc: globeRoute(start, end), offset: index % 9 * 36, yours }];
+      return [{ from, to, unit: glyph, arc: globeRoute(start, end), offset: index % 9 * 36, yours,
+        air: isAircraft(unit) }];
     });
     const frame = (now: number) => {
       if (!this.svg.isConnected) return;
@@ -307,7 +314,8 @@ export class GameMap {
     this.svg.querySelector('.map-movements')!.innerHTML = this.moving.map(movement => {
       const time = (elapsed - movement.offset) / duration;
       if (time < 0 || time > 1) return '';
-      const progress = time * time * (3 - 2 * time);
+      const leg = movement.air ? 1 - Math.abs(1 - 2 * time) : time;
+      const progress = leg * leg * (3 - 2 * leg);
       let x: number;
       let y: number;
       if (this.globeMode) {
@@ -330,8 +338,50 @@ export class GameMap {
         if (this.map === 'world') x = (x + width) % width;
         y = y1 + (y2 - y1) * progress;
       }
-      return `<g class="${movement.yours ? 'owned' : 'rival'}" transform="translate(${x} ${y}) scale(${scale})" opacity="${Math.min(1, (1 - time) * 9)}"><circle r="13"/><svg x="-10" y="-10" width="20" height="20" viewBox="0 0 24 24"><use href="#${this.assetPrefix}-${movement.unit}"/></svg></g>`;
+      if (movement.air) {
+        if (movement.from === movement.to) x += Math.sin(time * Math.PI * 2) * 12 * scale;
+        y -= Math.sin(time * Math.PI) * 25 * scale;
+      }
+      return `<g class="${movement.yours ? 'owned' : 'rival'}${movement.air ? ' airborne' : ''}" transform="translate(${x} ${y}) scale(${scale})" opacity="${Math.min(1, (1 - time) * 9)}"><circle r="13"/><svg x="-10" y="-10" width="20" height="20" viewBox="0 0 24 24"><use href="#${this.assetPrefix}-${movement.unit}"/></svg></g>`;
     }).join('');
+  }
+
+  animateBattles(sites: BattleSite[], delay = 0) {
+    window.clearTimeout(this.battleTimer);
+    const layer = this.svg.querySelector('.map-battles')!;
+    const markers = new Map<CountryId, BattleSite>();
+    for (const site of sites) {
+      if (!this.anchors.has(site.at) || !Object.hasOwn(battleLabels, site.kind)) continue;
+      const other = markers.get(site.at);
+      if (!other || site.kind === 'strike') markers.set(site.at, site);
+    }
+    this.battles = [...markers.values()].map((site, index) => {
+      const marker = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+      const label = battleLabels[site.kind];
+      marker.dataset.battleKind = site.kind;
+      marker.dataset.battleSite = site.at;
+      marker.style.setProperty('--battle-delay', `${delay + index % 5 * .11}s`);
+      marker.innerHTML = `<circle class="battle-glow" r="15"/><circle class="battle-wave" r="29"/>
+        <path class="battle-sparks" d="M0-22v-9 M17-14l7-5 M21 5l9 2 M-16 8l-8 6 M-19-11l-7-5"/>
+        <g class="battle-badge" transform="translate(0 -30)"><rect x="${-label.length * 3.45 - 7}" y="-10"
+          width="${label.length * 6.9 + 14}" height="20" rx="5"/><text text-anchor="middle" y="3.5">${label}</text></g>`;
+      return { site, marker };
+    });
+    layer.replaceChildren(...this.battles.map(({ marker }) => marker));
+    if (!this.battles.length) return;
+    this.drawBattles(this.camera.unitsPerPixel);
+    this.battleTimer = window.setTimeout(() => this.animateBattles([]), 3000 + delay * 1000);
+  }
+
+  private drawBattles(scale: number) {
+    for (const { site, marker } of this.battles) {
+      const point = this.position(site.at);
+      marker.toggleAttribute('hidden', !point);
+      if (point) {
+        const y = point.y + (site.kind === 'naval' ? 18 * scale : 0);
+        marker.setAttribute('transform', `translate(${point.x} ${y}) scale(${scale})`);
+      }
+    }
   }
 
   private cameraChanged() {
@@ -374,6 +424,7 @@ export class GameMap {
       if (point) node.setAttribute('transform', `translate(${point.x} ${point.y}) scale(${scale})`);
     }
     this.drawAssets(scale);
+    this.drawBattles(scale);
     this.drawOrbit(scale);
   }
 
@@ -466,7 +517,8 @@ export class GameMap {
   update(selection: CountryId | null, match: Match<string> | null, origin: CountryId | null,
     rivals?: ReadonlySet<CountryId>, targets?: ReadonlySet<CountryId>, ruined?: ReadonlySet<CountryId>, sight?: ReadonlySet<CountryId>,
     contacts?: MapContacts) {
-    const selectionChanged = selection !== this.state?.selection;
+    const priorSelection = this.state?.selection;
+    const selectionChanged = selection !== priorSelection;
     this.state = { selection, match, origin, rivals, targets, ruined, sight, contacts };
     const routeOrigin = origin ?? selection;
     const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];
@@ -497,7 +549,8 @@ export class GameMap {
     if (selectionChanged && selection) {
       const point = this.position(selection);
       const view = this.camera.viewport;
-      if (this.globeMode && (!point || point.x < view.x || point.x > view.x + view.width || point.y < view.y || point.y > view.y + view.height)) {
+      if (this.globeMode && (!priorSelection || !point || point.x < view.x || point.x > view.x + view.width ||
+        point.y < view.y || point.y > view.y + view.height)) {
         this.globe.face(...mapCountry(this.map, selection).at);
         this.globeDirty = true;
       } else if (point && !this.globeMode) this.camera.reveal(point);

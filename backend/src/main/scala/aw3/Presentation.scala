@@ -2,6 +2,21 @@ package aw3
 
 import ujson.{Arr, Obj, Value}
 
+// Keep the latest day per cue so a multi-day update can play each sound once.
+final case class ResolutionAudio(march: Int = 0, battle: Int = 0, tank: Int = 0, aircraft: Int = 0, ship: Int = 0):
+  def encode: Obj = Obj("march" -> march, "battle" -> battle, "tank" -> tank, "aircraft" -> aircraft, "ship" -> ship)
+
+object ResolutionAudio:
+  def decode(row: Value): ResolutionAudio =
+    def latest(cue: String): Int = row.obj.get(cue).fold(0)(_.num.toInt)
+    ResolutionAudio(latest("march"), latest("battle"), latest("tank"), latest("aircraft"), latest("ship"))
+
+final case class BattleSite(at: String, kind: String, day: Int):
+  def encode: Obj = Obj("at" -> at, "kind" -> kind, "day" -> day)
+
+object BattleSite:
+  def decode(row: Value): BattleSite = BattleSite(row("at").str, row("kind").str, row("day").num.toInt)
+
 final case class Movement(owner: Long, from: String, to: String, unit: String, naval: Boolean):
   def view(viewer: Long): Obj = Obj("from" -> from, "to" -> to, "unit" -> unit, "yours" -> (owner == viewer))
   def encode: Obj = Obj("from" -> from, "to" -> to, "unit" -> unit, "naval" -> naval, "owner" -> jsonNumber(owner))

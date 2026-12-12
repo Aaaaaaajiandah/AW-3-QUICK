@@ -3,7 +3,7 @@ package aw3
 import scala.collection.mutable
 
 private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutable.Map[Long, MatchState],
-    report: (Long, String, String) => Unit):
+    report: (Long, String, String) => Unit, recordBattle: (Long, Long, String) => Unit):
   private val available = mutable.Map.from(for
     player <- round.players
     (zone, ships) <- player.state.fleet
@@ -29,6 +29,7 @@ private[aw3] final class NavalOrders(round: Round, data: GameData, states: mutab
     contacts.headOption match
       case None => report(attacker, s"Engagement in ${data.zone(zone)} canceled", "No visible opposing ship remained.")
       case Some((defender, target)) =>
+        recordBattle(attacker, defender, zone)
         val stats = data.shipStats(order.army)
         val attack = stats.attack + (if target == "submarines" then stats.submarineBonus else 0)
         val defense = data.shipStats(target).defense

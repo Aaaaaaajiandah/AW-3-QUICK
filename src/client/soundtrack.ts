@@ -1,22 +1,36 @@
 import { icon } from './icons.ts';
+import type { MovementCue } from '../game/lobby.ts';
 
 type Music = 'lobby' | 'map' | 'shop';
 type Score = 'intro' | 'strike' | 'intercept' | 'revive';
-type Cue = 'order' | 'purchase';
+type Cue = 'order' | 'purchase' | 'battle' | MovementCue;
 type Track = Music | Score | Cue;
 type Playback = { track: Score; foreground: boolean; offset: number; since: number | null };
 type Voice = { source: AudioBufferSourceNode; gain: GainNode };
 
 const preference = 'aw3.sound.enabled';
-const scores: Score[] = ['intro', 'strike', 'intercept', 'revive'];
+const preloads: Track[] = ['intro', 'strike', 'intercept', 'revive', 'march', 'tank', 'aircraft', 'ship', 'battle'];
+const volumeLabels = { music: 'Music', effects: 'Sound effects' } as const;
+type Volume = keyof typeof volumeLabels;
+const channels = ['music', 'effects'] as const;
+
+function savedVolume(channel: Volume) {
+  try {
+    const saved = localStorage.getItem(`aw3.sound.${channel}Volume`);
+    if (saved !== null && /^\d{1,3}$/.test(saved)) return Math.min(100, Number(saved));
+  } catch { /* Storage is optional. */ }
+  return 100;
+}
 
 export function createSoundtrack() {
-  const buttons = new Set<HTMLButtonElement>();
+  const controls = new Set<HTMLDetailsElement>();
   const scenes = new Set<Playback>();
   const buffers = new Map<Track, Promise<AudioBuffer>>();
   let enabled = false;
   try { enabled = localStorage.getItem(preference) === 'true'; } catch { /* Storage is optional. */ }
-  let audio: { context: AudioContext; master: GainNode; music: GainNode; cinema: GainNode } | null = null;
+  const levels = { music: savedVolume('music'), effects: savedVolume('effects') };
+  let audio: { context: AudioContext; master: GainNode; music: GainNode; cinema: GainNode;
+    musicVolume: GainNode; effectsVolume: GainNode } | null = null;
   let unlocking = false;
   let music: Music = 'lobby';
   let ambience: { track: Music; voice: Voice } | null = null;
@@ -25,17 +39,25 @@ export function createSoundtrack() {
   let musicRequest = 0;
   let scoreRequest = 0;
 
-  function syncButtons() {
-    for (const button of buttons) {
-      button.setAttribute('aria-pressed', String(enabled));
-      button.title = enabled ? 'Mute sound' : 'Turn on sound';
-      button.innerHTML = icon(enabled ? 'sound' : 'mute');
+  function syncControls() {
+    for (const control of controls) {
+      const summary = control.querySelector('summary')!;
+      summary.dataset.soundEnabled = String(enabled);
+      summary.innerHTML = icon(enabled ? 'sound' : 'mute');
+      control.querySelector('button')!.textContent = enabled ? 'Mute all sound' : 'Turn on sound';
+      for (const channel of channels) {
+        control.querySelector<HTMLInputElement>(`[name="${channel}"]`)!.value = String(levels[channel]);
+        control.querySelector(`[data-level="${channel}"]`)!.textContent = `${levels[channel]}%`;
+      }
     }
   }
 
   function volume() {
     if (!audio) return;
-    audio.master.gain.setTargetAtTime(enabled && !document.hidden ? .8 : 0, audio.context.currentTime, .035);
+    const now = audio.context.currentTime;
+    audio.master.gain.setTargetAtTime(enabled && !document.hidden ? .8 : 0, now, .035);
+    audio.musicVolume.gain.setTargetAtTime(levels.music / 100, now, .035);
+    audio.effectsVolume.gain.setTargetAtTime(levels.effects / 100, now, .035);
   }
 
   function load(track: Track, context: AudioContext) {
@@ -52,16 +74,17 @@ export function createSoundtrack() {
     return pending;
   }
 
-  function play(context: AudioContext, lane: AudioNode, buffer: AudioBuffer, offset: number, loop = false): Voice {
+  function play(context: AudioContext, lane: AudioNode, buffer: AudioBuffer, offset: number, loop = false, delay = 0): Voice {
     const source = context.createBufferSource();
     const gain = context.createGain();
     source.buffer = buffer;
     source.loop = loop;
-    gain.gain.setValueAtTime(0, context.currentTime);
-    gain.gain.linearRampToValueAtTime(1, context.currentTime + (loop ? .45 : .012));
+    const when = context.currentTime + delay;
+    gain.gain.setValueAtTime(0, when);
+    gain.gain.linearRampToValueAtTime(1, when + (loop ? .45 : .012));
     source.connect(gain).connect(lane);
     source.onended = () => { source.disconnect(); gain.disconnect(); };
-    source.start(0, offset);
+    source.start(when, offset);
     return { source, gain };
   }
 
@@ -113,19 +136,25 @@ export function createSoundtrack() {
         const master = context.createGain();
         const music = context.createGain();
         const cinema = context.createGain();
+        const musicVolume = context.createGain();
+        const effectsVolume = context.createGain();
         master.gain.value = 0;
         cinema.gain.value = .82;
-        music.connect(master);
-        cinema.connect(master);
+        musicVolume.gain.value = levels.music / 100;
+        effectsVolume.gain.value = levels.effects / 100;
+        music.connect(musicVolume);
+        cinema.connect(musicVolume);
+        musicVolume.connect(master);
+        effectsVolume.connect(master);
         master.connect(context.destination);
-        audio = { context, master, music, cinema };
+        audio = { context, master, music, cinema, musicVolume, effectsVolume };
       }
       const { context } = audio;
       await context.resume();
       volume();
       syncMusic();
       syncScene(activeScene);
-      for (const track of scores) void load(track, context).catch(() => {});
+      for (const track of preloads) void load(track, context).catch(() => {});
     } catch {
       // Browser audio can be unavailable. The game and captions still work.
     } finally {
@@ -133,20 +162,46 @@ export function createSoundtrack() {
     }
   }
 
-  document.addEventListener('click', event => { if (event.isTrusted) void unlock(); });
+  document.addEventListener('click', event => {
+    for (const control of controls) {
+      if (control.open && event.target instanceof Node && !control.contains(event.target)) control.open = false;
+    }
+    if (event.isTrusted) void unlock();
+  });
   document.addEventListener('keydown', event => { if (event.isTrusted) void unlock(); });
   document.addEventListener('visibilitychange', volume);
 
   return {
-    bind(button: HTMLButtonElement) {
-      buttons.add(button);
-      syncButtons();
-      button.addEventListener('click', () => {
+    bind(control: HTMLDetailsElement) {
+      control.innerHTML = `<summary class="icon-button audio-toggle" aria-label="Sound settings" title="Sound settings"></summary>
+        <div class="sound-panel">
+          ${channels.map(channel => `<label><span>${volumeLabels[channel]} <span data-level="${channel}" aria-hidden="true"></span></span>
+            <input name="${channel}" type="range" min="0" max="100" step="1"></label>`).join('')}
+          <button class="button secondary" type="button"></button>
+        </div>`;
+      controls.add(control);
+      syncControls();
+      control.querySelector('button')!.addEventListener('click', () => {
         enabled = !enabled;
         try { localStorage.setItem(preference, String(enabled)); } catch { /* Storage is optional. */ }
-        syncButtons();
+        syncControls();
         volume();
         if (enabled) void unlock();
+      });
+      for (const channel of channels) {
+        const input = control.querySelector<HTMLInputElement>(`[name="${channel}"]`)!;
+        input.addEventListener('input', () => {
+          levels[channel] = input.valueAsNumber;
+          try { localStorage.setItem(`aw3.sound.${channel}Volume`, input.value); } catch { /* Storage is optional. */ }
+          syncControls();
+          volume();
+        });
+      }
+      control.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || !control.open) return;
+        event.preventDefault();
+        control.open = false;
+        control.querySelector('summary')!.focus();
       });
     },
     setMusic(track: Music) {
@@ -155,11 +210,11 @@ export function createSoundtrack() {
         syncMusic();
       }
     },
-    cue(track: Cue) {
-      if (!enabled || !audio || activeScene || audio.context.state !== 'running') return;
-      const { context, master } = audio;
+    cue(track: Cue, delay = 0) {
+      if (!enabled || !levels.effects || !audio || activeScene || audio.context.state !== 'running') return;
+      const { context, effectsVolume } = audio;
       void load(track, context).then(buffer => {
-        if (enabled && !activeScene) play(context, master, buffer, 0);
+        if (enabled && levels.effects && !activeScene && !document.hidden) play(context, effectsVolume, buffer, 0, false, delay);
       }).catch(() => {});
     },
     scene(track: Score, foreground = false) {

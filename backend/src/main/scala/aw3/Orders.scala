@@ -6,6 +6,8 @@ private[aw3] final class DayOrders(round: Round, game: Game):
   private val next = round.copy(completedDays = round.completedDays + 1)
   private val states = mutable.Map.from(round.players.map(player => player.accountId -> player.state))
   private val movements = Vector.newBuilder[Movement]
+  private val movedUnits = mutable.Set.empty[(Long, String)]
+  private val battleSites = mutable.Map.empty[Long, mutable.LinkedHashSet[BattleSite]]
   private val initialOwners = round.ownership.view.mapValues(_.accountId).toMap
   private val owners = mutable.Map.from(initialOwners)
   private val ruined = mutable.Set.from(round.ruined)
@@ -34,9 +36,21 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     states(id) = state.copy(events = GameEvent(next.day, title, detail) +: state.events)
 
   private def recordMovement(account: Long, order: Order, naval: Boolean = false): Unit =
-    movements += Movement(account, order.from, order.to, order.army, naval)
+    recordMovement(Movement(account, order.from, order.to, order.army, naval))
 
-  private val naval = new NavalOrders(round, game.data, states, report)
+  private def recordMovement(move: Movement): Unit =
+    movements += move
+    val unit = if move.naval then "ship" else if game.data.airSupport.contains(move.unit) then "aircraft" else move.unit
+    movedUnits += ((move.owner, unit))
+
+  private def recordBattle(attacker: Long, defender: Option[Long], at: String, kind: String): Unit =
+    val site = BattleSite(at, kind, next.completedDays)
+    (attacker +: defender.toVector).foreach { recipient =>
+      battleSites.getOrElseUpdate(recipient, mutable.LinkedHashSet.empty) += site
+    }
+
+  private val naval = new NavalOrders(round, game.data, states, report,
+    (attacker, defender, zone) => recordBattle(attacker, Some(defender), zone, "naval"))
 
   private def setTerritory(id: Long, country: String, territory: Territory): Unit =
     val state = states(id)
@@ -90,6 +104,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     val country = game.data.label(target)
     owners.get(target).filter(_ != attacker) match
       case Some(defender) if states(attacker).nukes > 0 =>
+        recordBattle(attacker, Some(defender), target, "strike")
         states(attacker) = states(attacker).copy(nukes = states(attacker).nukes - 1)
         val defending = states(defender)
         val territory = defending.territories(target)
@@ -121,6 +136,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     }
     stack match
       case Some((defender, count)) if count > 0 && states(attacker).icbms > 0 =>
+        recordBattle(attacker, Some(defender), target, "strike")
         states(attacker) = states(attacker).copy(icbms = states(attacker).icbms - 1)
         removeArmy(defender, target, order.army, count)
         val detail = s"$count $army ${if count == 1 then "army" else "armies"} removed. $country remains intact."
@@ -141,6 +157,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
           else owners.get(order.from).contains(attacker) && states(attacker).territories(order.from).railgun
         if !ready then report(attacker, s"Railgun shot at $country canceled", "The mounted turret was unavailable.")
         else
+          recordBattle(attacker, Some(defender), target, "strike")
           val count = math.min(order.count, territory.armies(army))
           val survivors = game.data.shelter.survivors(territory, Map(army -> count), ShelterHit.Railgun,
             round.shelterSeed, order.id, target).getOrElse(army, 0)
@@ -166,12 +183,13 @@ private[aw3] final class DayOrders(round: Round, game: Game):
       game.data.artillerySupport.strength
     }
 
-  private def fly(id: Long, from: String, aircraft: String): Unit =
+  private def fly(id: Long, from: String, target: String, aircraft: String): Unit =
     val territory = states(id).territories(from)
     val days = territory.aircraft(aircraft)
     val index = days.indexWhere(_ <= round.day)
     val readyDay = round.day + 1 + game.data.airSupport(aircraft).restDays
     setTerritory(id, from, territory.copy(aircraft = territory.aircraft.updated(aircraft, days.updated(index, readyDay))))
+    recordMovement(Movement(id, from, target, aircraft, naval = false))
 
   private def useAirSupport(attacker: Long, defender: Option[Long], target: String): Int =
     val ready = supportByTarget.getOrElse((attacker, target), Vector.empty).find { order =>
@@ -182,7 +200,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     }
     ready.fold(0) { order =>
       spentSupport += order.id
-      fly(attacker, order.from, order.army)
+      fly(attacker, order.from, target, order.army)
       val country = game.data.label(target)
       val aircraft = game.data.catalog(order.army).name
       val counter = defender.flatMap { id =>
@@ -190,7 +208,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         val interceptor = (id, target, "fighter")
         if defending.airDefense && spentAirDefense.add(target) then Some("Triple A guns")
         else if guards.getOrElse(interceptor, 0) > 0 && defending.readyAircraft("fighter", round.day) > 0 then
-          fly(id, target, "fighter")
+          fly(id, target, target, "fighter")
           guards(interceptor) -= 1
           Some("A defending Fighter Jet")
         else None
@@ -208,6 +226,7 @@ private[aw3] final class DayOrders(round: Round, game: Game):
     }
 
   private def groundAttack(attacker: Long, defender: Option[Long], order: Order, baseDefense: Int): (Int, Int, String) =
+    recordBattle(attacker, defender, order.to, "ground")
     val artillery = useArtillery(attacker, order.to)
     val air = useAirSupport(attacker, defender, order.to)
     val sea = naval.useSupport(attacker, order.to, supportByTarget.getOrElse((attacker, order.to), Vector.empty), spentSupport)
@@ -335,6 +354,16 @@ private[aw3] final class DayOrders(round: Round, game: Game):
         val kind = game.data.unitName(order.army)
         report(id, s"$kind support for ${game.data.label(order.to)} skipped", "No eligible attack used this order.")
     }
-    next.copy(players = round.players.map(player => player.copy(state = game.pay(states(player.accountId), next.day, round.hyperloopEnabled))),
+    val players = round.players.map { player =>
+      val id = player.accountId
+      val last = player.resolutionAudio
+      def latest(unit: String, previous: Int): Int = if movedUnits((id, unit)) then next.completedDays else previous
+      val battles = battleSites.get(id)
+      val audio = ResolutionAudio(latest("soldiers", last.march), battles.fold(last.battle)(_ => next.completedDays),
+        latest("tanks", last.tank), latest("aircraft", last.aircraft), latest("ship", last.ship))
+      player.copy(state = game.pay(states(id), next.day, round.hyperloopEnabled), resolutionAudio = audio,
+        battleSites = battles.fold(player.battleSites)(_.take(24).toVector))
+    }
+    next.copy(players = players,
       ruined = ruined.toSet, garrisons = garrisons.toMap, unoccupiedInstallations = unoccupiedInstallations.toMap,
       losses = losses.toMap, cannons = round.cannons.filter(cannon => cannons.contains(cannon.base)), movements = movements.result())

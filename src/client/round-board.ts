@@ -1,5 +1,6 @@
 import { countriesWithin, countryById, findCountries, hasCountry, mapCountries, mapCountry, neighbors, type CountryId, type MapId } from '../game/board.ts';
 import { type RoundView } from '../game/lobby.ts';
+import { resolutionEffects } from '../game/resolution-effects.ts';
 import { airSupport, isAircraft, normalCatalog, roundPurchaseProblem, shipName, type RoundArmy, type RoundItemId } from '../game/normal-shop.ts';
 import { hyperloopLimit, richCatalog, shelterRules, type RichItemId } from '../game/rich-shop.ts';
 import { artillerySupport, availableArmies, defendBonus, groundStats, money,
@@ -36,6 +37,7 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   let round: RoundView | null = null;
   let activeTime = 0;
   let atlas: GameMap | null = null;
+  let pendingEffects: { next: RoundView; effects: NonNullable<ReturnType<typeof resolutionEffects>>; expires: number } | null = null;
   let rivals = new Set<CountryId>();
   let ruined = new Set<CountryId>();
   let sight = new Set<CountryId>();
@@ -858,7 +860,16 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
       chooseFromMap(id as CountryId);
     }
   });
-  void loadMap(svg, map).then(loaded => { atlas = loaded; mapSelection(); }).catch(() => {
+  void loadMap(svg, map).then(loaded => {
+    atlas = loaded;
+    mapSelection();
+    if (pendingEffects && round?.id === pendingEffects.next.id && performance.now() < pendingEffects.expires) {
+      const { next, effects } = pendingEffects;
+      atlas.animateMovements(next.movements);
+      atlas.animateBattles(effects.sites, effects.battleDelay);
+    }
+    pendingEffects = null;
+  }).catch(() => {
     svg.innerHTML = '<text x="480" y="300" text-anchor="middle" class="map-error">Map unavailable. Use the country selector.</text>';
   });
 
@@ -935,8 +946,12 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
     update(next: RoundView, home: CountryId | null) {
       if (round?.id === next.id && round.revision === next.revision) return;
       const newRound = round?.id !== next.id;
-      const dayAdvanced = round?.id === next.id && next.completedDays > round.completedDays;
-      if (newRound) cancelAim();
+      const effects = resolutionEffects(round, next);
+      if (newRound) {
+        cancelAim();
+        pendingEffects = null;
+        atlas?.animateBattles([]);
+      }
       round = next;
       activeTime = next.activeMs;
       rivals = new Set(Object.keys(next.owners).filter(id => !next.match?.territories[id as CountryId]?.owned) as CountryId[]);
@@ -966,7 +981,12 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
       drawStrikeTimers(next);
       atlas?.updateOrbitTime(next.activeMs);
       mapSelection();
-      if (dayAdvanced) atlas?.animateMovements(next.movements);
+      if (effects) {
+        if (atlas) {
+          atlas.animateMovements(next.movements);
+          atlas.animateBattles(effects.sites, effects.battleDelay);
+        } else pendingEffects = { next, effects, expires: performance.now() + 2500 };
+      }
     },
   };
 }

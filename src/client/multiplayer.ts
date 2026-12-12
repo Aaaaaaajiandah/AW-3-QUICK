@@ -7,6 +7,7 @@ import { mountLobbyPicker } from './lobby-picker.ts';
 import { mountRoundBoard } from './round-board.ts';
 import { mountScene, sceneNames, type createSceneGallery } from './cinematics.ts';
 import type { Soundtrack } from './soundtrack.ts';
+import { resolutionEffects } from '../game/resolution-effects.ts';
 
 type AccountResponse = { account: AccountSession | null; localAdminAvailable: boolean };
 type RequestForm = { route: 'signup' | 'signin' | 'email'; fields: Record<string, string> };
@@ -365,6 +366,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
 
   function receive(next: LobbySnapshot) {
     if (lobby && (lobby.round.id > next.round.id || (lobby.round.id === next.round.id && lobby.round.revision > next.round.revision))) return;
+    const effects = resolutionEffects(lobby?.round, next.round);
     if (lobby && (lobby.round.id !== next.round.id || lobby.round.phase !== next.round.phase)) alert('');
     if (lobby?.round.id === next.round.id) {
       const known = new Set((lobby.round.scenes ?? []).map(cue => cue.id));
@@ -381,6 +383,10 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
       closeResultScene();
       gallery.dismiss();
     } else showResultScene();
+    if (effects) {
+      effects.audio.forEach((cue, index) => soundtrack.cue(cue, index * .24));
+      if (effects.battle) soundtrack.cue('battle', effects.battleDelay);
+    }
   }
 
   function connect() {

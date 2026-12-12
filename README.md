@@ -4,7 +4,9 @@ AW3 runs shared rounds on the 200-entry World globe or the 19-country Asia Pacif
 
 **Moves** holds army and fleet orders, inventory, targeting controls, the order queue, and recent activity. **Shop** lists every item and opens purchases once you join a running round. When an action uses the map, choose a highlighted country to set its destination or target.
 
-Use the speaker button in the header or Cutscenes to enable sound. AW3 has original lobby, map, and shop themes, four cutscene scores, and short cues for purchases and orders. The stereo tracks are stored in `public/audio/`.
+Open the speaker in the header or Cutscenes and choose **Turn on sound**. **Music** controls the lobby, map, shop, and cutscene scores. **Sound effects** controls purchases, orders, marching footsteps, tank tracks, aircraft flybys, ships under way, and battles. Both levels are saved in your browser. **Mute all sound** keeps your settings.
+
+When a day resolves, the map animates unit movement and briefly marks your battle sites. Land battles, naval engagements, and strikes have distinct markers. With reduced motion enabled, battle markers stay still.
 
 ## Run the playtest
 
