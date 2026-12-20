@@ -229,6 +229,9 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
       "reservations" -> Arr.from(seats.map((_, country, name) => Obj("country" -> country, "displayName" -> name))),
       "round" -> Obj(
         "id" -> jsonNumber(round.id), "map" -> round.map, "revision" -> jsonNumber(round.revision), "phase" -> round.phase,
+        "gameVersion" -> game.data.gameVersion,
+        "playerCount" -> (if round.phase == "lobby" then seats.size else round.players.size),
+        "availableSeats" -> (if round.phase == "lobby" then game.data.maps(round.map).size - seats.size else 0),
         "day" -> round.day, "dayMs" -> jsonNumber(round.dayMs), "durationDays" -> round.durationDays, "activeMs" -> jsonNumber(elapsed),
         "completedDays" -> round.completedDays,
         "resolutionAudio" -> player.fold(ResolutionAudio())(_.resolutionAudio).encode,
@@ -236,7 +239,7 @@ final class Rounds(db: Database, game: Game, now: () => Long, defaultDayMs: Long
         "movements" -> Arr.from(round.movements.filter(move => move.owner == account.id ||
           (!move.naval && !game.data.airSupport.contains(move.unit) &&
             visibility.land(move.from) && visibility.land(move.to))).take(80).map(_.view(account.id))),
-        "scenes" -> Arr.from(round.scenes.filter(_.recipients(account.id)).map(_.view)),
+        "scenes" -> Arr.from(round.scenes.filter(_.recipients(account.id)).map(_.view(account.id))),
         "orbital" -> Orbital.view(round, account.id, visibility.land, elapsed),
         "revivals" -> CountryRevive.view(round, account.id, game.data.catalog("revive").price),
         "match" -> visibility.viewer.fold[Value](Null)(state => MatchState.encode(state.copy(events = state.events.take(30)))),

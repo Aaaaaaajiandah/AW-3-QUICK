@@ -11,6 +11,7 @@ import { neutralGarrison, terrainAt, terrainRules } from '../src/game/terrain.ts
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const output = join(root, 'dist');
+const { version: gameVersion } = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
 
 await mkdir(output, { recursive: true });
 await Promise.all([
@@ -30,6 +31,7 @@ const seaRoutes = Object.fromEntries(Object.keys(mapNames).map(map => [map, Obje
   mapCountries(map).map(({ id }) => [id, seaNeighbors(map, id)]).filter(([, lanes]) => lanes.length),
 )]));
 await writeFile(join(output, 'game-data.json'), JSON.stringify({
+  gameVersion,
   maps, countries, catalog: { ...normalCatalog, ...richCatalog }, hyperloopLimit, shelterRules, railgunRules, groundStats, defendBonus, artillerySupport, airSupport, seaRoutes, shipStats,
   terrain, terrainRules, neutralGarrison, groundSeaLinks,
   dailyIncome: DAILY_INCOME, openingTreasury: OPENING_TREASURY,

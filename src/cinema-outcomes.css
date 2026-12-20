@@ -38,6 +38,8 @@
 .outcome-beacon { opacity: .78; }
 .outcome-beacon :first-child { stroke-dasharray: 2 8; }
 .outcome-restore-light { opacity: .29; }
+.outcome-impact-cloud { opacity: 0; }
+.outcome-restore-column { opacity: .26; }
 .outcome-playing [data-track] {
   animation-duration: var(--event-length);
   animation-delay: var(--event-offset, 0ms);
@@ -60,6 +62,8 @@
 .outcome-playing .outcome-beacon { animation-name: outcome-beacon; }
 .outcome-playing .outcome-restore-wave { animation-name: outcome-restoration; }
 .outcome-playing .outcome-restore-light { animation-name: outcome-light; }
+.outcome-playing .outcome-impact-cloud { animation-name: outcome-billows; }
+.outcome-playing .outcome-restore-column { animation-name: outcome-column; }
 .outcome-paused [data-track] { animation-play-state: paused; }
 
 @keyframes outcome-clock { from { opacity: 0; } to { opacity: 0; } }
@@ -91,6 +95,18 @@
   54% { opacity: 1; transform: scale(.79); }
   61% { opacity: .65; transform: scale(1.13); }
   77%, 100% { opacity: 0; transform: scale(1.68); }
+}
+@keyframes outcome-billows {
+  0%, 51% { opacity: 0; transform: scale(.12); }
+  59% { opacity: .91; transform: scale(.78); }
+  72% { opacity: .64; transform: translateY(-13px) scale(1.20, 1.08); }
+  94%, 100% { opacity: 0; transform: translateY(-39px) scale(1.64, 1.21); }
+}
+@keyframes outcome-column {
+  0%, 27% { opacity: 0; transform: scale(.36, .12); }
+  56% { opacity: .93; transform: scale(.82, .92); }
+  68% { opacity: .75; transform: scale(1.24, 1.06); }
+  100% { opacity: .26; transform: scale(1); }
 }
 @keyframes outcome-shockwave {
   0%, 52% { opacity: 0; transform: scale(.16); }

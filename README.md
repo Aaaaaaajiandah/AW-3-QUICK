@@ -4,6 +4,8 @@ AW3 runs shared rounds on the 200-entry World globe or the 19-country Asia Pacif
 
 **Moves** holds army and fleet orders, inventory, targeting controls, the order queue, and recent activity. **Shop** lists every item and opens purchases once you join a running round. When an action uses the map, choose a highlighted country to set its destination or target.
 
+The Map round status shows the number of reserved or participating players, open seats, build version, connection and active game time. Pausing freezes the countdown and queued orders. The final standings appear on Map when play ends.
+
 Open the speaker in the header or Cutscenes and choose **Turn on sound**. **Music** controls the lobby, map, shop, and cutscene scores. **Sound effects** controls purchases, orders, marching footsteps, tank tracks, aircraft flybys, ships under way, and battles. Both levels are saved in your browser. **Mute all sound** keeps your settings.
 
 When a day resolves, the map animates unit movement and briefly marks your battle sites. Land battles, naval engagements, and strikes have distinct markers. With reduced motion enabled, battle markers stay still.
@@ -39,6 +41,8 @@ When `.aw3/local-admin.verifier` is present, `npm run dev` offers **Local admin 
 Country control appears on the shared map. Inspect a neighboring country to see its scouted units and structures. Ports and fleets reveal nearby waters, and a Destroyer can detect submarines in its own zone. A capture updates scouting and income at the day boundary.
 
 Drag World to rotate the globe. The map toolbar can switch it to a flat map, which you can drag to pan. Use the wheel, pinch, or zoom buttons to get up to 96× magnification. With the map focused, use arrow keys to turn or pan, `+` and `-` to zoom, and `Home` to zoom out. A close view draws one full-size icon per visible unit or stationary structure. Live cannons and interceptors follow tracks around the globe. Flat and regional maps show them in an **Orbit** inset. Use **Orbit view** to zoom out and see the tracks.
+
+Use **Place on map** in the Shop or **Choose on map** for army and fleet orders. Select a highlighted country directly or use the eligible target list above the map. Switching between World views retains the target. A check mark indicates your territory, a square indicates another player, a ring indicates selection, a warning triangle indicates a pending strike, and a cross indicates a ruined country. Country markers also describe these states to screen readers.
 
 Open **Rich shop** to buy a $1B Europe Pass or a $10B ICBM. Ground moves and attacks into Türkiye require a pass unless you already control it. Türkiye remains available as a starting choice. An ICBM order targets one scouted rival ground stack of the selected unit type at the next day boundary.
 
@@ -110,6 +114,8 @@ The build writes browser files and a generated board and shop catalog to `dist/`
 ## Map source
 
 Both maps use Natural Earth 1:50m Admin 0 country geometry from release v5.1.2. World has a lighter overview and loads the detailed geometry on zoom. Hatching marks disputed areas, and Antarctica and dependencies outside the approved roster are board-only. [Pinned Natural Earth source](https://github.com/nvkelso/natural-earth-vector/blob/v5.1.2/geojson/ne_50m_admin_0_countries.geojson)
+
+The [asset inventory](plan/ASSET_INVENTORY.md) tracks shop icons, map artwork, original audio, cutscenes and outstanding model work.
 
 `src/game/world-roster.ts` is the playable roster. `scripts/world-map-source.mjs` maps source IDs to AW3 IDs and records hand-authored links for islands and exceptions. The importer derives the other land links from shared boundaries and checks that all playable entries can reach the board. Shared rounds use separate fleet routes from `src/game/sea.ts`. That board combines island links with authored coastal lanes and uses the coastal country names for port zones. Starting countries host the playtest airfields.
 

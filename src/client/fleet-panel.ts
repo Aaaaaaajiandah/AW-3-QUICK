@@ -27,6 +27,7 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
     const destinations = form.querySelector<HTMLSelectElement>('select[name="to"]')!;
     destinations.disabled = !sailing;
     destinations.closest('label')!.hidden = !sailing;
+    form.querySelector<HTMLButtonElement>('[data-map-aim]')!.hidden = !sailing;
     form.querySelector<HTMLInputElement>('input[name="to"]')!.disabled = sailing;
     const stats = shipStats[kind];
     form.querySelector<HTMLElement>('[data-fleet-preview]')!.textContent = sailing
@@ -71,7 +72,8 @@ export function mountFleetPanel(root: HTMLElement, map: MapId) {
           <label>Sea destination<select name="to">${lanes.map(id =>
             `<option value="${id}" ${id === previous.to ? 'selected' : ''}>${zoneName(id)}</option>`).join('')}</select></label>
           <p class="account-detail" data-fleet-preview></p>
-          <button class="button secondary" type="submit">Queue sailing</button>
+          <div class="account-actions"><button class="button secondary" type="submit">Queue sailing</button>
+          <button class="button secondary" type="button" data-map-aim="fleet">Choose on map</button></div>
         </form>` : ''}`;
       const form = root.querySelector('form');
       if (form) updateAction(form, previous.action);

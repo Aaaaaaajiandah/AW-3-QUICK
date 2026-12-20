@@ -25,13 +25,25 @@ object Movement:
   def decode(row: Value): Movement = Movement(row("owner").num.toLong, row("from").str, row("to").str,
     row("unit").str, row("naval").bool)
 
-final case class SceneCue(id: String, kind: String, country: String, recipients: Set[Long]):
-  def view: Obj = Obj("id" -> id, "kind" -> kind, "country" -> country)
+final case class SceneCue(id: String, kind: String, country: String, recipients: Set[Long],
+    protectedCountries: Map[Long, Vector[String]] = Map.empty):
+  private def summary: Obj = Obj("id" -> id, "kind" -> kind, "country" -> country)
+
+  def view(viewer: Long): Obj =
+    val row = summary
+    protectedCountries.get(viewer).foreach(countries => row("protectedCountries") = Arr.from(countries))
+    row
+
   def encode: Obj =
-    val row = view
+    val row = summary
     row("recipients") = Arr.from(recipients.toVector.sorted.map(jsonNumber))
+    if protectedCountries.nonEmpty then
+      row("protectedCountries") = Obj.from(protectedCountries.iterator.map((viewer, countries) => viewer.toString -> Arr.from(countries)))
     row
 
 object SceneCue:
   def decode(row: Value): SceneCue = SceneCue(row("id").str, row("kind").str, row("country").str,
-    row("recipients").arr.iterator.map(_.num.toLong).toSet)
+    row("recipients").arr.iterator.map(_.num.toLong).toSet,
+    row.obj.get("protectedCountries").fold(Map.empty[Long, Vector[String]])(_.obj.iterator.map { (viewer, countries) =>
+      viewer.toLong -> countries.arr.iterator.map(_.str).toVector
+    }.toMap))

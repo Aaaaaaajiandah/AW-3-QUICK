@@ -122,7 +122,7 @@ final case class GameData(maps: Map[String, Map[String, Set[String]]], countries
     artillerySupport: ArtillerySupport, airSupport: Map[String, AirSupport], seaRoutes: Map[String, Map[String, Set[String]]],
     shipStats: Map[String, ShipStats], terrain: Map[String, TerrainRule], neutralGarrison: Int,
     groundSeaLinks: Map[String, Map[String, Set[String]]], hyperloopLimit: Int, shelter: ShelterRules,
-    railgun: RailgunRules):
+    railgun: RailgunRules, gameVersion: String = "unknown"):
   def hasCountry(map: String, id: String): Boolean = maps.get(map).exists(_.contains(id))
   def countryShopItem(item: String): Boolean =
     item == "industry" || item == "aaa" || item == "hyperloop" || item == "shelter" || item == "railgun" ||
@@ -183,7 +183,8 @@ object GameData:
       air, links("seaRoutes"), ships, terrain, data("neutralGarrison").num.toInt, links("groundSeaLinks"),
       data("hyperloopLimit").num.toInt, ShelterRules(shelter("capacity").num.toInt, shelter("nuke").num.toInt,
         shelter("orbitalV1").num.toInt, shelter("railgun").num.toInt),
-      RailgunRules(railgun("range").num.toInt, railgun("maxArmies").num.toInt))
+      RailgunRules(railgun("range").num.toInt, railgun("maxArmies").num.toInt),
+      data.obj.get("gameVersion").fold("unknown")(_.str))
 
 final class Game(val data: GameData):
   def start(home: String, map: String): MatchState =

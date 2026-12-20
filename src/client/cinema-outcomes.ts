@@ -7,7 +7,7 @@ import { escapeHtml } from './dom.ts';
 import { icon } from './icons.ts';
 import type { SceneAudio } from './soundtrack.ts';
 
-type Playback = { title: string; score: SceneAudio; compact?: boolean; skip?: () => void; onEnd?: () => void };
+type Playback = { title: string; score: SceneAudio; compact?: boolean; skip?: () => void; onEnd?: () => void; onMap?: () => void };
 
 const timing = { strike: { duration: 8800, outcome: 4700 }, intercept: { duration: 8200, outcome: 4300 },
   revive: { duration: 8500, outcome: 5200 } };
@@ -42,8 +42,22 @@ function sparks() {
   }).join('');
 }
 
+function impactCloud(id: string) {
+  // Overlapping, side-lit billows expand behind the sharp debris and shock front.
+  return `<g class="outcome-impact-cloud" data-track fill="url(#${id}-billow)">
+    <ellipse cx="-53" cy="-12" rx="65" ry="35" transform="rotate(14)"/>
+    <ellipse cx="45" cy="-25" rx="70" ry="31" transform="rotate(-18)"/>
+    <ellipse cx="15" cy="-47" rx="41" ry="58"/>
+    <ellipse cx="-18" cy="-26" rx="54" ry="36"/>
+  </g>`;
+}
+
 function effects(scene: SceneCue, id: string) {
   if (scene.kind === 'revive') return `<g transform="translate(500 235)">
+    <g class="outcome-restore-column" data-track fill="url(#${id}-restore)">
+      <ellipse cy="-72" rx="47" ry="126"/><ellipse cx="-14" cy="-56" rx="9" ry="97"/>
+      <ellipse cx="11" cy="-101" rx="6" ry="121"/><ellipse rx="109" ry="22"/>
+    </g>
     <g class="outcome-beacon" data-track><circle r="52"/><circle r="31"/><path d="M0-29V-149"/><circle cy="-149" r="3"/><path d="M-11-12 0-19 11-12v12L0 7-11 0Z"/></g>
     <g class="outcome-restore-wave" data-track><circle r="65"/><circle r="89" filter="url(#${id}-soft)"/></g>
     <circle class="outcome-restore-light" data-track r="81" fill="url(#${id}-restore)"/>
@@ -54,6 +68,7 @@ function effects(scene: SceneCue, id: string) {
     <g transform="translate(571 174)">
       <g class="outcome-target" data-track>${aimMark}</g>
       <g class="outcome-cannon-orbit" data-track><g transform="rotate(-13) scale(.91)">${cannon(id)}</g></g>
+      ${impactCloud(id)}
       <g class="outcome-orbit-burst" data-track><circle r="108" fill="url(#${id}-impact)"/><path d="M-125 0h250M0-53v106" stroke="#ffdfac" stroke-width="1.4"/></g>
       <g class="outcome-orbit-ring" data-track><circle r="66"/><circle r="93"/></g>
       <g class="outcome-orbit-sparks" data-track>${sparks()}</g>
@@ -70,6 +85,7 @@ function effects(scene: SceneCue, id: string) {
     <path class="outcome-strike-core" data-track d="M722 126 500 235"/>
     <g transform="translate(500 235)">
       <g class="outcome-target" data-track>${aimMark}</g>
+      ${impactCloud(id)}
       <g class="outcome-strike-burst" data-track><circle r="145" fill="url(#${id}-impact)"/><path d="M-182 0h364M0-63v126" stroke="#fff1be" stroke-width="1.6"/></g>
       <g class="outcome-strike-ring" data-track><ellipse rx="115" ry="62"/><ellipse rx="154" ry="83"/></g>
       <g class="outcome-strike-sparks" data-track>${sparks()}</g>
@@ -106,18 +122,24 @@ function mountArtwork(root: HTMLElement, scene: SceneCue) {
       <linearGradient id="${id}-engine" x2="0" y2="1"><stop stop-color="#cafaff"/><stop offset=".27" stop-color="#6cdcf6"/><stop offset="1" stop-color="#55b8d9" stop-opacity="0"/></linearGradient>
       <linearGradient id="${id}-trail"><stop stop-color="#e6a86a" stop-opacity=".1"/><stop offset=".7" stop-color="#ffc984"/><stop offset="1" stop-color="#fff7d5"/></linearGradient>
       <radialGradient id="${id}-impact"><stop stop-color="#fff9d8"/><stop offset=".14" stop-color="#ffdb96"/><stop offset=".45" stop-color="#ef7745" stop-opacity=".8"/><stop offset=".73" stop-color="#af401e" stop-opacity=".23"/><stop offset="1" stop-color="#943417" stop-opacity="0"/></radialGradient>
+      <radialGradient id="${id}-billow" fx=".55" fy=".77"><stop stop-color="#ffedb8" stop-opacity=".92"/><stop offset=".27" stop-color="#eea160" stop-opacity=".77"/><stop offset=".59" stop-color="#855244" stop-opacity=".70"/><stop offset=".83" stop-color="#493c43" stop-opacity=".43"/><stop offset="1" stop-color="#302d39" stop-opacity="0"/></radialGradient>
       <radialGradient id="${id}-restore"><stop stop-color="#a3ffdc" stop-opacity=".68"/><stop offset=".38" stop-color="#48daa7" stop-opacity=".32"/><stop offset="1" stop-color="#48daa7" stop-opacity="0"/></radialGradient>
       <filter id="${id}-soft"><feGaussianBlur stdDeviation="4"/></filter>
     </defs>
     ${effects(scene, id)}
   </svg>`);
-  return mountCinemaRenderer(world, { ...scene, focus }, geometry, timing[scene.kind].duration);
+  return mountCinemaRenderer(root, { ...scene, focus }, geometry, timing[scene.kind].duration);
 }
 
 function captions(scene: SceneCue): [string, string][] {
   const country = countryById[scene.country].name;
   if (scene.kind === 'strike') return [[`Target locked · ${country}`, 'The cannon lines up its strike.'], ['Country ruined', `${country} lost its stationed units, structures and income.`]];
-  if (scene.kind === 'intercept') return [['Interceptor closing in', `The cannon is in orbit above ${country}.`], ['Salvo canceled', 'The cannon and all of its pending strikes were removed.']];
+  if (scene.kind === 'intercept') {
+    const protectedNames = scene.protectedCountries?.map(id => countryById[id].name).join(', ');
+    const result = protectedNames ? `The cannon was destroyed. The canceled salvo spared ${protectedNames}.`
+      : 'The cannon and all of its pending strikes were removed.';
+    return [['Interceptor closing in', `The cannon is based in ${country}.`], ['Salvo canceled', result]];
+  }
   return [[`Restoring ${country}`, 'The former owner activated Country Revive.'], ['Country restored', `${country} regained its base income and one Soldiers army.`]];
 }
 
@@ -125,12 +147,13 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   const { duration, outcome } = timing[scene.kind];
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   root.innerHTML = `<article class="cinema outcome-cinema${options.compact ? ' cinema-compact' : ''}" data-kind="${scene.kind}" aria-label="${escapeHtml(options.title)}">
-    <div class="cinema-stage"><div class="outcome-world" aria-hidden="true"></div></div>
+    <div class="cinema-stage"><div class="cinema-camera"><div class="outcome-world" aria-hidden="true"></div></div></div>
     <div class="cinema-body"><div class="cinema-caption" aria-live="polite" aria-atomic="true"><h2></h2><p></p></div>
       <div class="cinema-controls">
         <button class="button secondary" type="button" data-play="prev" aria-label="Previous scene">${icon('previous')}</button>
         <button class="button secondary" type="button" data-play="toggle">Pause</button>
         <button class="button secondary" type="button" data-play="next" aria-label="Next scene">${icon('next')}</button>
+        ${options.onMap ? '<button class="button secondary" type="button" data-play="map" hidden>Show on map</button>' : ''}
         ${options.skip ? `<button class="button secondary cinema-skip" type="button" data-play="skip">${options.compact ? 'Dismiss' : 'Skip cutscene'}</button>` : ''}
       </div>
     </div>
@@ -139,9 +162,10 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   </article>`;
   const article = root.querySelector('article')!;
   const stage = article.querySelector<HTMLElement>('.cinema-stage')!;
-  const renderer = mountArtwork(stage, scene);
+  const renderer = mountArtwork(stage.querySelector<HTMLElement>('.cinema-camera')!, scene);
   const stories = captions(scene);
   const control = (action: string) => article.querySelector<HTMLButtonElement>(`[data-play="${action}"]`)!;
+  const mapButton = article.querySelector<HTMLButtonElement>('[data-play="map"]');
   let ended = false;
   let paused = false;
   article.style.setProperty('--event-length', `${duration}ms`);
@@ -154,6 +178,7 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
     stage.dataset.outcome = String(result);
     control('prev').disabled = !result;
     control('next').disabled = result;
+    if (mapButton) mapButton.hidden = !result;
   }
 
   function finish() {
@@ -192,6 +217,7 @@ export function mountOutcomeScene(root: HTMLElement, scene: SceneCue, options: P
   article.addEventListener('click', event => {
     const action = (event.target as Element).closest<HTMLButtonElement>('[data-play]')?.dataset.play;
     if (action === 'skip') { options.score.stop(); options.skip?.(); }
+    else if (action === 'map') options.onMap?.();
     else if (action === 'prev') play(0, paused && !ended);
     else if (action === 'next') play(outcome, paused && !ended);
     else if (action === 'toggle') {

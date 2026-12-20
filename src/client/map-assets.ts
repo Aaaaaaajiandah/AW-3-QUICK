@@ -7,7 +7,7 @@ import type { Fleet, Ship } from '../game/sea.ts';
 import { iconPaths } from './icons.ts';
 
 export type MapContacts = { land: Partial<Record<CountryId, CountryContact>>; sea: Fleet;
-  orbital?: Pick<OrbitalView, 'contacts' | 'interceptions'> };
+  orbital?: Pick<OrbitalView, 'contacts' | 'interceptions' | 'warnings' | 'cannons'> };
 type Asset = { glyph: keyof typeof iconPaths; name: string; count: number };
 const units = ['soldiers', 'tanks', 'artillery', 'fighter', 'ac130'] as const;
 const structures = ['industry', 'airDefense', 'shelter', 'hyperloop', 'railgun'] as const;

@@ -9,7 +9,9 @@ import { globeView, WorldGlobe } from './world-globe.ts';
 
 type Scene = SceneCue | { kind: 'intro' };
 type Kind = Scene['kind'];
-type SceneOptions = { finish?: () => void; skip?: () => void; onEnd?: () => void; compact?: boolean; foreground?: boolean };
+type SceneOptions = {
+  finish?: () => void; skip?: () => void; onEnd?: () => void; onMap?: () => void; compact?: boolean; foreground?: boolean;
+};
 
 export const sceneNames = {
   intro: 'AW3 intro', strike: 'Orbital strike', intercept: 'Orbital interception', revive: 'Country revival',
@@ -43,6 +45,7 @@ function mountIntroArtwork(root: HTMLElement) {
       <linearGradient id="${id}-glint"><stop stop-color="#fff5d9" stop-opacity="0"/><stop offset=".5" stop-color="#fff5d9"/><stop offset="1" stop-color="#fff5d9" stop-opacity="0"/></linearGradient>
       <path id="${id}-letters" fill-rule="evenodd" d="${titleOutline}"/>
       <clipPath id="${id}-letter-clip"><use href="#${id}-letters"/></clipPath>
+      <clipPath id="${id}-reveal"><rect class="aw3-intro-aperture" x="-255" y="-56" width="442" height="112"/></clipPath>
     </defs>
     <g fill="#bad4e7" aria-hidden="true">
       <circle cx="96" cy="70" r=".9" opacity=".6"/><circle cx="248" cy="116" r=".7" opacity=".58"/>
@@ -58,9 +61,18 @@ function mountIntroArtwork(root: HTMLElement) {
       <ellipse cx="500" cy="266" rx="360" ry="1.1" fill="url(#${id}-streak)" opacity=".5"/>
       <ellipse cx="500" cy="277" rx="420" ry="1" fill="url(#${id}-streak)" opacity=".35"/>
     </g>
-    <circle class="aw3-intro-sun" cx="468" cy="275" r="142" fill="url(#${id}-sun)" aria-hidden="true"/>
+    <g transform="translate(500 181)" aria-hidden="true">
+      <g class="aw3-intro-sun">
+        <g fill="url(#${id}-aura)">${[-82, -55, -23, 9, 38, 70].map((angle, i) =>
+          `<ellipse rx="${200 + i % 3 * 42}" ry="${9 + i % 2 * 13}" transform="rotate(${angle})"/>`).join('')}</g>
+        <circle r="119" fill="url(#${id}-sun)"/>
+        <ellipse rx="280" ry="5" fill="url(#${id}-streak)"/>
+      </g>
+      <circle class="aw3-pressure-wave" r="100" fill="none" stroke="#ffe3af" stroke-width="4"/>
+    </g>
     <g transform="translate(534 181)" aria-hidden="true">
-      <g class="aw3-intro-title">
+      <g class="aw3-intro-title" clip-path="url(#${id}-reveal)">
+        <use class="aw3-intro-incandescence" href="#${id}-letters" fill="none" stroke="#fff4bc" stroke-width="6"/>
         <use href="#${id}-letters" transform="translate(2 3)" fill="#433021"/>
         <use href="#${id}-letters" fill="url(#${id}-metal)" stroke="#ffebc6" stroke-width=".65"/>
         <g clip-path="url(#${id}-letter-clip)"><rect class="aw3-intro-glint" x="-341" y="-49" width="90" height="96" fill="url(#${id}-glint)"/></g>
@@ -81,15 +93,15 @@ function mountIntroArtwork(root: HTMLElement) {
 function mountTitleIntro(root: HTMLElement, options: SceneOptions, score: SceneAudio) {
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   root.innerHTML = `<article class="cinema aw3-intro" aria-label="AW3 intro">
-    <div class="aw3-intro-screen"></div>
-    <div class="cinema-body"><div class="cinema-controls">
+    <div class="aw3-intro-screen"><div class="cinema-camera"></div></div>
+    <div class="cinema-body"><div class="cinema-caption"><h2>Asian War 3</h2><p>Choose a country and take turns in a shared round.</p></div><div class="cinema-controls">
       <button class="button secondary" type="button" data-intro-playback>Pause</button>
       ${options.finish ? '<button class="button primary" type="button" data-intro-finish hidden>Enter lobby</button>' : ''}
       ${options.skip ? '<button class="button secondary cinema-skip" type="button" data-intro-skip>Skip intro</button>' : ''}
     </div></div></article>`;
   const article = root.querySelector('article')!;
   article.style.setProperty('--intro-length', `${introDuration}ms`);
-  const screen = article.querySelector<HTMLElement>('.aw3-intro-screen')!;
+  const screen = article.querySelector<HTMLElement>('.cinema-camera')!;
   mountIntroArtwork(screen);
   const renderer = mountCinemaRenderer(screen, { kind: 'intro', outline: titleOutline }, fetchGeometry('world'), introDuration);
   const title = article.querySelector<SVGGElement>('.aw3-intro-title')!;
@@ -173,11 +185,11 @@ export function createSceneGallery(soundtrack: Soundtrack) {
   const selection = dialog.querySelector('select')!;
   const screen = dialog.querySelector<HTMLElement>('[data-gallery-view]')!;
   let player: ReturnType<typeof mountScene> | null = null;
-  function show(cue?: SceneCue) {
+  function show(cue?: SceneCue, onMap?: () => void) {
     player?.dispose();
     const kind = selection.value as Kind;
     player = mountScene(screen, cue ?? (kind === 'intro' ? { kind } : { kind, id: 'preview', country: sampleCountries[kind] }), soundtrack,
-      { foreground: true, skip: () => dialog.close() });
+      { foreground: true, skip: () => dialog.close(), onMap: onMap && (() => { dialog.close(); onMap(); }) });
   }
   selection.addEventListener('change', () => show());
   dialog.querySelector('[data-close-gallery]')!.addEventListener('click', () => dialog.close());
@@ -187,11 +199,13 @@ export function createSceneGallery(soundtrack: Soundtrack) {
     player = null;
   });
   return {
-    open(cue?: SceneCue) {
+    open(cue?: SceneCue, onMap?: () => void) {
       selection.value = cue?.kind ?? 'intro';
       if (!dialog.open) dialog.showModal();
-      show(cue);
+      show(cue, onMap);
     },
     dismiss() { if (dialog.open) dialog.close(); },
+    get isOpen() { return dialog.open; },
+    onClose(listener: () => void) { dialog.addEventListener('close', listener); },
   };
 }

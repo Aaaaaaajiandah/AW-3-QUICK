@@ -66,7 +66,8 @@ vec3 atmosphere(vec3 origin, vec3 ray, vec2 shell, float surface, vec3 sun, floa
   for (int i = 0; i < 7; i++) {
     vec3 p = origin + ray * (shell.x + (float(i) + 0.5) * stepSize);
     float radius = length(p);
-    float density = exp(-max(0.0, radius - 1.0) * 104.0);
+    float altitude = max(0.0, radius - 1.0);
+    float density = exp(-altitude * 92.0) + 0.28 * exp(-altitude * 34.0);
     float lit = smoothstep(-0.08, 0.18, dot(p / radius, sun));
     skyGlow += density * (0.24 + lit * 0.76);
     sunlight += density * pow(lit, 2.0);
@@ -126,12 +127,31 @@ vec3 surfaceColor(vec3 normal, vec3 ray, vec3 sun, float t, float power) {
   return color;
 }
 
+// Sample an emitting corona in depth. The planet cuts off the back of the volume at sunrise.
+vec3 corona(vec3 origin, vec3 ray, vec3 source, float radius, float surface, float t) {
+  vec3 offset = origin - source;
+  vec2 span = sphere(offset, ray, radius);
+  if (surface > 0.0) span.y = min(span.y, surface);
+  if (span.x < 0.0 || span.y <= span.x) return vec3(0.0);
+  float stepSize = (span.y - span.x) / 8.0;
+  vec3 emission = vec3(0.0);
+  for (int i = 0; i < 8; i++) {
+    vec3 q = (offset + ray * (span.x + (float(i) + 0.5) * stepSize)) / radius;
+    float r = length(q);
+    vec3 radial = q / max(r, 0.001);
+    float strand = noise(radial * 6.0 + vec3(0.0, t, 1.4));
+    float density = square(max(0.0, 1.0 - r)) * (0.14 + 3.8 * pow(strand, 3.0));
+    emission += mix(ivory, amber, smoothstep(0.05, 0.7, r)) * density;
+  }
+  return emission * (stepSize / radius);
+}
+
 vec3 applyTitle(vec3 color, vec3 origin, vec3 ray, float surface, float lens, float t) {
-  float rise = smoothstep(0.47, 0.85, t);
-  if (rise < 0.001) return color;
+  float reveal = smoothstep(0.68, 0.87, t);
+  if (reveal <= 0.0) return color;
   float z = -0.90;
-  vec3 center = vec3(0.0, mix(-0.31, 0.202, rise) * (origin.z - z) / lens, z);
-  float yaw = mix(-0.22, 0.0, rise);
+  vec3 center = vec3(0.0, mix(0.10, 0.15, reveal) * (origin.z - z) / lens, z);
+  float yaw = mix(-0.12, 0.0, reveal);
   vec3 normal = vec3(sin(yaw), 0.0, cos(yaw));
   float depth = dot(center - origin, normal) / dot(ray, normal);
   if (surface > 0.0 && surface < depth) return color;
@@ -140,9 +160,13 @@ vec3 applyTitle(vec3 color, vec3 origin, vec3 ray, float surface, float lens, fl
   vec2 uv = projected / vec2(1.26, 0.315) + 0.5;
   vec4 metal = texture2D(uTitle, uv);
   float shadow = texture2D(uTitle, uv + vec2(-0.0028, 0.007)).a;
-  color *= 1.0 - shadow * 0.58;
-  float glint = exp(-square((uv.x - mix(-0.32, 1.3, smoothstep(0.63, 0.92, t))) * 13.0));
-  return mix(color, metal.rgb * 1.29 + ivory * glint * 1.9, metal.a * smoothstep(0.47, 0.58, t));
+  float edge = abs(uv.x - 0.5);
+  float front = reveal * 0.60;
+  float exposed = 1.0 - smoothstep(front - 0.07, front, edge);
+  color *= 1.0 - shadow * exposed * 0.58;
+  float glint = exp(-square((uv.x - mix(-0.32, 1.3, smoothstep(0.78, 0.96, t))) * 13.0));
+  float heat = (1.0 - smoothstep(0.0, 0.20, front - edge)) * (1.0 - reveal);
+  return mix(color, metal.rgb * 1.29 + ivory * (glint * 1.9 + heat * 6.0), metal.a * exposed);
 }
 
 void main() {
@@ -155,7 +179,11 @@ void main() {
   vec3 origin = vec3(0.0, 0.0, mix(4.05, 3.67, approach));
   vec3 direction = normalize(vec3(p, -lens));
   vec3 center = vec3(mix(-0.08, 0.03, approach), mix(-1.22, -1.13, approach), 0.0);
-  if (uScene == 1 || uScene == 3) {
+  float impactAge = max(0.0, (t - 0.41) * 10.0);
+  if (uScene == 0) {
+    float recoil = sin(impactAge * 5.4) * exp(-2.5 * impactAge);
+    center += vec3(0.035, -0.24, -0.17) * recoil;
+  } else if (uScene == 1 || uScene == 3) {
     origin.z = mix(4.85, uScene == 1 ? 3.47 : 3.02, approach);
     center = vec3(0.0);
   } else if (uScene == 2) {
@@ -165,9 +193,9 @@ void main() {
   vec3 relative = origin - center;
   float earth = sphere(relative, direction, 1.0).x;
 
-  float sunrise = smoothstep(0.12, 0.54, t);
-  float settle = smoothstep(0.52, 0.93, t);
-  vec2 solarCenter = vec2(mix(-0.14, -0.26, settle), mix(-0.29, 0.022, sunrise) - 0.082 * settle);
+  float sunrise = smoothstep(0.08, 0.35, t);
+  float settle = smoothstep(0.46, 0.82, t);
+  vec2 solarCenter = vec2(mix(-0.11, 0.0, sunrise), mix(-0.29, 0.10, sunrise));
   vec3 sunView = normalize(vec3(solarCenter, -lens));
   vec3 sunDirection = normalize(vec3(solarCenter.x * 2.5, 1.9, -2.7));
   if (uScene != 0) {
@@ -177,36 +205,54 @@ void main() {
   }
   float height = length(relative - dot(relative, sunView) * sunView) - 1.0;
   float visible = smoothstep(-0.17, 0.07, height);
-  float peak = exp(-square((t - 0.43) / 0.145));
-  float power = 0.43 + 0.84 * sunrise + 1.26 * peak;
+  float peak = exp(-square((t - 0.39) / 0.11));
+  float power = 0.43 + 0.68 * sunrise + 1.65 * peak;
   if (uScene != 0) {
     power = uScene == 2 ? 0.56 : 0.52;
     peak = 0.0;
   }
   vec2 light = p - solarCenter;
+  if (uScene == 0) light /= vec2(1.0 + 1.5 * settle, 1.0 - 0.94 * settle);
   float distanceToSun = length(light);
-  float sunEdge = 1.0 - smoothstep(0.087, 0.092, distanceToSun);
-  float aura = exp(-distanceToSun * 6.0) * visible * power;
-  float halo = exp(-distanceToSun * 16.0) * visible * power;
+  float solarFade = uScene == 0 ? 1.0 - settle : 1.0;
+  float disc = uScene == 0 ? mix(0.033, 0.085, peak) * solarFade : 0.09;
+  float sunEdge = (1.0 - smoothstep(disc, disc + 0.004, distanceToSun)) * solarFade;
+  float aura = exp(-distanceToSun * 6.0) * visible * power * solarFade;
+  float halo = exp(-distanceToSun * 16.0) * visible * power * solarFade;
   float angle = atan(light.y, light.x);
   float rays = pow(0.5 + 0.5 * cos(angle * 7.0 + 0.15), 25.0);
   rays = rays * pow(0.5 + 0.5 * sin(angle * 3.0 + 1.0), 2.0);
-  float streak = exp(-abs(light.y) * 126.0 - abs(light.x) * 2.35) * visible * power;
+  float streak = exp(-abs(light.y) * 126.0 - abs(light.x) * 2.35) * visible * power * solarFade;
 
   vec3 color = sky(p);
   if (earth > 0.0) {
     vec3 normal = normalize(relative + direction * earth);
     color = surfaceColor(normal, direction, sunDirection, t, power);
+    if (uScene == 0 && impactAge > 0.0 && impactAge < 2.0) {
+      // Distance along the spherical surface from the first point of contact.
+      float arc = acos(clamp(dot(normal, normalize(vec3(-0.02, 1.0, 0.09))), -1.0, 1.0));
+      float front = arc - impactAge * 1.45;
+      color += ivory * exp(-square(front / 0.078)) * exp(-impactAge * 1.45) * 2.3;
+    }
   } else {
     color += ivory * 6.0 * sunEdge * power + amber * aura * 0.73 + ivory * halo * 2.12;
     color += amber * rays * aura * (0.21 + peak * 1.5);
+    if (uScene == 0 && t > 0.35 && t < 0.65) {
+      float radius = (t - 0.35) * 3.45;
+      float front = length(p - solarCenter) - radius;
+      color += ivory * exp(-square(front / (0.009 + radius * 0.021))) * exp(-radius * 2.1) * 1.8;
+    }
   }
-  color += atmosphere(relative, direction, sphere(relative, direction, 1.036), earth, sunDirection, power);
-  if (uScene == 0) color = applyTitle(color, origin, direction, earth, lens, t);
+  color += atmosphere(relative, direction, sphere(relative, direction, 1.075), earth, sunDirection, power);
+  if (uScene == 0 && solarFade > 0.0) {
+    vec3 source = origin + vec3(solarCenter / lens, -1.0) * (origin.z + 0.9);
+    color += corona(origin, direction, source, (0.48 + 1.35 * peak) * (1.0 - 0.75 * settle), earth, t) * power * solarFade * 3.2;
+  }
 
   // Bloom and flare are lens effects, so they can cross in front of the silhouette.
   color += ivory * halo * 0.56 + amber * streak * (0.31 + peak * 0.99);
   color += amber * visible * peak * exp(-square(length(p + solarCenter * 1.27) / 0.105)) * 0.18;
+  if (uScene == 0) color = applyTitle(color, origin, direction, earth, lens, t);
   color *= 1.0 - smoothstep(0.27, 1.13, length(p) * 0.91) * 0.45;
   gl_FragColor = vec4(pow(1.0 - exp(-max(color, 0.0)), vec3(0.81)), 1.0);
 }

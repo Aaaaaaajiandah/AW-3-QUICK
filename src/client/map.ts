@@ -85,6 +85,7 @@ export class GameMap {
   private battleTimer = 0;
   private battles: { site: BattleSite; marker: SVGGElement }[] = [];
   private aimTargets: ReadonlySet<CountryId> | null = null;
+  private aimFocus: CountryId | null = null;
   private shapes: SVGPathElement[] = [];
   private anchors = new Map<CountryId, ReturnType<typeof globeVector>>();
   private assets = new Map<CountryId, ReturnType<typeof visibleAssets>>();
@@ -129,7 +130,12 @@ export class GameMap {
         this.anchors.set(country.id, globeVector(...country.at));
         const countryLabel = offset ? `<text class="map-label" x="${offset[0]}" y="${offset[1]}" aria-hidden="true">${mapLabel[country.id] ?? country.name}</text>` : '';
         const hit = map === 'world' ? (country.marker ? 6 : 4) : 12;
-        return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}${countryLabel}<svg class="map-reticle" x="-13" y="-13" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${iconPaths.crosshair}</svg></g>`;
+        return `<g class="map-node${country.marker ? ' place-marker' : ''}" transform="translate(${x} ${y})" data-map-id="${country.id}" role="button" tabindex="${map === 'world' && !country.marker ? -1 : 0}" aria-label="${country.name}"><title>${country.name}</title><circle class="node-hit" r="${hit}"/><circle class="node-ring" r="8"/>${marker}
+          <path class="node-state node-owned-mark" d="M-5 0l3 3 7-7"/>
+          <rect class="node-state node-rival-mark" x="-4.5" y="-4.5" width="9" height="9"/>
+          <path class="node-state node-ruin-mark" d="M-4-4l8 8m0-8-8 8"/>
+          <g class="node-danger" transform="translate(10 -10)"><path d="M0-7 7 5H-7Z"/><path d="M0-3v3m0 2v1"/></g>
+          ${countryLabel}<svg class="map-reticle" x="-13" y="-13" width="26" height="26" viewBox="0 0 24 24" aria-hidden="true">${iconPaths.crosshair}</svg></g>`;
       }).join('')}</g><g class="map-battles" aria-hidden="true"></g><g class="globe-orbits" aria-hidden="true"></g>`;
     this.orbitLayer = this.svg.querySelector('.globe-orbits')!;
     this.orbitInset = document.createElement('div');
@@ -200,7 +206,8 @@ export class GameMap {
     this.globeDirty = true;
     this.shown = null;
     this.svg.classList.toggle('world-globe', active);
-    if (active && this.state?.selection) this.globe.face(...mapCountry('world', this.state.selection).at);
+    const focus = this.aimFocus && this.aimTargets?.has(this.aimFocus) ? this.aimFocus : this.state?.selection;
+    if (active && focus) this.globe.face(...mapCountry('world', focus).at);
     this.camera.setProjection(active ? globeView : viewBoxes.world, active ? (x, y) => {
       this.globe.rotate(x, y);
       this.globeDirty = true;
@@ -249,9 +256,23 @@ export class GameMap {
   get canZoomOut() { return this.camera.canZoomOut; }
   resetView() { this.camera.reset(); }
 
+  focusCountry(country: CountryId) {
+    if (!hasCountry(this.map, country)) return;
+    if (this.aimTargets?.has(country)) this.aimFocus = country;
+    if (this.globeMode) {
+      this.globe.face(...mapCountry(this.map, country).at);
+      this.globeDirty = true;
+      this.scheduleFrame();
+    } else {
+      const point = this.position(country);
+      if (point) this.camera.reveal(point);
+    }
+  }
+
   setAimTargets(targets: ReadonlySet<CountryId> | null) {
     const previous = this.aimTargets;
     this.aimTargets = targets;
+    if (this.aimFocus && !targets?.has(this.aimFocus)) this.aimFocus = null;
     this.svg.classList.toggle('map-aiming', targets !== null);
     this.markAimTargets();
     if (!targets?.size) return;
@@ -264,14 +285,7 @@ export class GameMap {
       return point && point.x >= view.x && point.x <= view.x + view.width && point.y >= view.y && point.y <= view.y + view.height;
     });
     if (visible) return;
-    if (this.globeMode) {
-      this.globe.face(...mapCountry(this.map, first).at);
-      this.globeDirty = true;
-      this.scheduleFrame();
-    } else {
-      const point = this.position(first);
-      if (point) this.camera.reveal(point);
-    }
+    this.focusCountry(first);
   }
 
   private markAimTargets() {
@@ -507,8 +521,11 @@ export class GameMap {
       if (assets.length) this.assets.set(id, assets);
       const details = assets.map(({ count, name }) => `${count} ${name}`);
       const detail = details.join(', ');
-      const status = state.ruined?.has(id) ? ', ruined' : state.sight && !state.sight.has(id) ? ', unscouted' : '';
-      const label = `${country}${status}${detail ? `, ${detail}` : ''}`;
+      const control = state.ruined?.has(id) ? 'ruined' : state.match?.territories[id]?.owned ? 'your territory'
+        : state.rivals?.has(id) ? (state.contacts ? 'held by another player' : 'reserved') : state.contacts ? 'neutral' : 'available';
+      const scouting = state.sight && !state.sight.has(id) && !state.ruined?.has(id) ? ', unscouted' : '';
+      const danger = node.classList.contains('danger') ? ', pending strike' : '';
+      const label = `${country}, ${control}${scouting}${danger}${detail ? `, ${detail}` : ''}`;
       node.setAttribute('aria-label', label);
       node.querySelector('title')!.textContent = label;
     }
@@ -523,6 +540,11 @@ export class GameMap {
     const routeOrigin = origin ?? selection;
     const adjacent = routeOrigin ? neighbors(routeOrigin, this.map) : [];
     const connections = targets ? [...targets].map(id => adjacent.find(link => link.id === id) ?? { id, kind: 'land' as const }) : adjacent;
+    const threatened = new Set<CountryId>(match?.orders.filter(order => order.action === 'strike' ||
+      order.action === 'icbm' || order.action === 'railgun').map(order => order.to));
+    for (const shot of [...(contacts?.orbital?.warnings ?? []), ...(contacts?.orbital?.cannons ?? [])]) {
+      for (const target of shot.targets) threatened.add(target);
+    }
     for (const element of this.svg.querySelectorAll<SVGElement>('[data-map-id]')) {
       const id = element.dataset.mapId as CountryId;
       const crater = ruined?.has(id) ?? false;
@@ -531,6 +553,7 @@ export class GameMap {
       element.classList.toggle('owned', match?.territories[id]?.owned ?? false);
       element.classList.toggle('rival', rivals?.has(id) ?? false);
       element.classList.toggle('ruined', crater);
+      element.classList.toggle('danger', threatened.has(id));
       element.classList.toggle('unscouted', unscouted);
       element.classList.toggle('destination', origin !== null && connections.some(link => link.id === id));
       if (element.getAttribute('role') === 'button') {

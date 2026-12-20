@@ -24,6 +24,30 @@ AW3 is a private multiplayer strategy game for the browser. Players choose a sta
 
 Store email and real name in private account records. Use display names in the lobby, map, event feed and standings. Keep personal information out of gameplay snapshots, cutscenes and analytics.
 
+### Screen flow
+
+```mermaid
+flowchart TD
+  SignIn[Sign up or sign in] --> Verify[Verify school email]
+  Verify --> Intro{Intro pending?}
+  Intro -->|Yes| Scene[Complete or skip intro]
+  Intro -->|No| Lobby
+  Scene --> Lobby[Map lobby and country picker]
+  Lobby --> Reserve[Reserve country and wait]
+  Reserve -->|Round starts| Map[Map and country card]
+  Map <--> Moves[Moves and order queue]
+  Moves --> Treasury[Treasury ledger and activity]
+  Map <--> Shop[Shop and deployments]
+  Shop <--> Moves
+  Lobby --> Admin[Round administration]
+  Map --> Admin
+  Admin -->|Pause or resume| Map
+  Admin -->|End round| Standings[Final standings]
+  Standings -->|Open next lobby| Lobby
+```
+
+An observer enters the same Map screen after verification and waits for the next round to reserve a seat. Account settings and sound controls are reachable from the lobby and shared board. Eligible owners and admins see round controls in Map. The owner also sees admin invitation and revocation controls.
+
 ## World map and roster
 
 **World** is the full map. Use Natural Earth Admin 0 geometry as a starting point. Pin the source release, simplify shapes for two zoom levels, and map the source features to stable AW3 IDs. Keep the geometry and gameplay registry separate. Build explicit links for land borders, sea zones, ports and islands. Provide searchable labels and clickable inset or marker controls for microstates and small islands in both views. Store a separate mask for board-only regions such as Antarctica. [Natural Earth country geometry](https://www.naturalearthdata.com/downloads/10m-cultural-vectors/10m-admin-0-countries/) · [Natural Earth terms of use](https://www.naturalearthdata.com/about/terms-of-use/)

@@ -1,5 +1,6 @@
 import type { CountryId } from '../game/board.ts';
 import { cinemaFragmentShader, cinemaVertexShader } from './cinema-shader.ts';
+import { mountCinemaDynamics } from './cinema-dynamics.ts';
 
 type GlobeShape = { id: string; path: string; disputed?: boolean };
 type Scene = { kind: 'intro'; outline: string } | { kind: 'strike' | 'intercept' | 'revive'; country: CountryId; focus: readonly [number, number] };
@@ -63,10 +64,11 @@ function paintTitle(outline: string) {
   return image;
 }
 
-export function mountCinemaRenderer(host: HTMLElement, scene: Scene, geometry: Promise<GlobeShape[]>, duration: number) {
+function mountGlobe(host: HTMLElement, scene: Scene, geometry: Promise<GlobeShape[]>, refresh: () => void) {
   const canvas = document.createElement('canvas');
   canvas.className = 'cinema-render';
   canvas.setAttribute('aria-hidden', 'true');
+  canvas.hidden = true;
   const context = canvas.getContext('webgl', { alpha: false, antialias: false, depth: false, powerPreference: 'low-power' });
   if (!context) return null;
   const gl = context;
@@ -127,59 +129,29 @@ export function mountCinemaRenderer(host: HTMLElement, scene: Scene, geometry: P
   }
 
   let disposed = false;
-  let elapsed = duration;
-  let startedAt: number | null = null;
-  let frame = 0;
-
-  function render() {
-    if (disposed || !host.clientWidth || !host.clientHeight) return;
-    const ratio = Math.min(devicePixelRatio, 1.25, 1000 / host.clientWidth, 550 / host.clientHeight);
-    const width = Math.round(host.clientWidth * ratio);
-    const height = Math.round(host.clientHeight * ratio);
+  let landReady = false;
+  function render(t: number, width: number, height: number) {
+    if (disposed || !landReady) return;
     if (canvas.width !== width || canvas.height !== height) {
       canvas.width = width;
       canvas.height = height;
       gl.viewport(0, 0, width, height);
     }
     gl.uniform2f(size, width, height);
-    gl.uniform1f(time, elapsed / duration);
+    gl.uniform1f(time, t);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  function update(now: number) {
-    if (startedAt === null || disposed) return;
-    elapsed = Math.min(duration, now - startedAt);
-    render();
-    if (elapsed < duration) frame = requestAnimationFrame(update);
-    else startedAt = null;
-  }
-
-  function play() {
-    if (disposed || startedAt !== null) return;
-    startedAt = performance.now() - elapsed;
-    frame = requestAnimationFrame(update);
-  }
-
-  function pause() {
-    if (startedAt !== null) elapsed = Math.min(duration, performance.now() - startedAt);
-    startedAt = null;
-    cancelAnimationFrame(frame);
-    render();
+    canvas.hidden = false;
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    cancelAnimationFrame(frame);
-    resize.disconnect();
     canvas.remove();
     release();
   }
 
-  const resize = new ResizeObserver(render);
   canvas.addEventListener('webglcontextlost', dispose, { once: true });
   host.append(canvas);
-  resize.observe(host);
   void geometry.then(shapes => {
     if (disposed) return;
     const map = document.createElement('canvas');
@@ -198,14 +170,56 @@ export function mountCinemaRenderer(host: HTMLElement, scene: Scene, geometry: P
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, land);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, map);
-    render();
+    landReady = true;
+    refresh();
   }).catch(() => {});
 
+  return { render, dispose };
+}
+
+export function mountCinemaRenderer(camera: HTMLElement, scene: Scene, geometry: Promise<GlobeShape[]>, duration: number) {
+  const globe = mountGlobe(camera.querySelector<HTMLElement>('.outcome-world') ?? camera, scene, geometry, render);
+  const dynamics = mountCinemaDynamics(camera, scene.kind);
+  let elapsed = duration;
+  let startedAt: number | null = null;
+  let frame = 0;
+
+  function render() {
+    const w = camera.clientWidth, h = camera.clientHeight;
+    if (!w || !h) return;
+    const ratio = Math.min(devicePixelRatio, 1.25, 1000 / w, 550 / h);
+    const width = Math.round(w * ratio), height = Math.round(h * ratio);
+    globe?.render(elapsed / duration, width, height);
+    dynamics.render(elapsed / duration, duration, width, height);
+  }
+
+  function update(now: number) {
+    if (startedAt === null) return;
+    elapsed = Math.min(duration, now - startedAt);
+    render();
+    if (elapsed < duration) frame = requestAnimationFrame(update);
+    else startedAt = null;
+  }
+
+  function play() {
+    if (startedAt !== null) return;
+    startedAt = performance.now() - elapsed;
+    frame = requestAnimationFrame(update);
+  }
+
+  function pause() {
+    if (startedAt !== null) elapsed = Math.min(duration, performance.now() - startedAt);
+    startedAt = null;
+    cancelAnimationFrame(frame);
+  }
+
+  const resize = new ResizeObserver(render);
+  resize.observe(camera);
   return {
     start(offset = 0) { pause(); elapsed = offset; render(); play(); },
     finish() { pause(); elapsed = duration; render(); },
-    pause,
+    pause() { pause(); render(); },
     resume: play,
-    dispose,
+    dispose() { pause(); resize.disconnect(); dynamics.dispose(); globe?.dispose(); },
   };
 }

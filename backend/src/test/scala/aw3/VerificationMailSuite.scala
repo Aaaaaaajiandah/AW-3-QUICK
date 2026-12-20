@@ -107,6 +107,17 @@ final class VerificationMailSuite extends FunSuite:
           val builder = request(path).header("Origin", site).header("Content-Type", "application/json")
           if cookie.nonEmpty then builder.header("Cookie", cookie)
           client.send(builder.POST(HttpRequest.BodyPublishers.ofString(ujson.write(body))).build(), HttpResponse.BodyHandlers.ofString())
+        def denyGameAccess(expected: Int, cookie: String = ""): Unit =
+          for path <- Seq("/api/lobby", "/api/lobby/stream") do
+            val builder = request(path)
+            if cookie.nonEmpty then builder.header("Cookie", cookie)
+            assertEquals(client.send(builder.build(), HttpResponse.BodyHandlers.discarding()).statusCode(), expected, path)
+          val protectedRoutes = Seq(
+            "/api/lobby/reservation" -> Obj("roundId" -> "1", "country" -> "SGP"),
+            "/api/round/admin" -> Obj("roundId" -> "1", "action" -> "start", "durationDays" -> "5"),
+            "/api/round/command" -> Obj("roundId" -> "1", "requestId" -> "fixture-move-command", "type" -> "move",
+              "army" -> "soldiers", "from" -> "SGP", "to" -> "MYS"))
+          protectedRoutes.foreach { (path, body) => assertEquals(post(path, body, cookie = cookie).statusCode(), expected, path) }
         def waitForMail() = Option(requests.poll(5, TimeUnit.SECONDS)).getOrElse(fail("Verification email was not dispatched"))
         val signup = Obj("email" -> "pilot@bsd48.org", "realName" -> "Private Name", "displayName" -> "Pilot")
         assertEquals(post("/api/signup", signup, site = "https://wrong.example.test").statusCode(), 403)
@@ -117,7 +128,7 @@ final class VerificationMailSuite extends FunSuite:
         assert(binding.contains("Secure"))
         assert(binding.contains("HttpOnly"))
         val browser = binding.takeWhile(_ != ';')
-        assertEquals(client.send(request("/api/lobby").build(), HttpResponse.BodyHandlers.discarding()).statusCode(), 401)
+        denyGameAccess(401)
         val first = waitForMail()
         val second = waitForMail()
         assertEquals(second, first)
@@ -141,9 +152,27 @@ final class VerificationMailSuite extends FunSuite:
         assertEquals(ujson.read(verified.body())("account")("email").str, "pilot@bsd48.org")
         assertEquals(ujson.read(verified.body())("account")("intro").str, "pending")
         val session = verified.headers().firstValue("Set-Cookie").orElseThrow().takeWhile(_ != ';')
+        denyGameAccess(403, session)
         val intro = post("/api/intro", Obj("status" -> "completed"), cookie = session)
         assertEquals(intro.statusCode(), 200)
         assertEquals(ujson.read(intro.body())("account")("intro").str, "completed")
+        val reservation = post("/api/lobby/reservation", Obj("roundId" -> "1", "country" -> "SGP"), cookie = session)
+        assertEquals(reservation.statusCode(), 200)
+        assertEquals(ujson.read(reservation.body())("reservations")(0)("displayName").str, "Pilot")
+        assert(!reservation.body().contains("Private Name"))
+        assert(!reservation.body().contains("pilot@bsd48.org"))
+        val stream = client.send(request("/api/lobby/stream").header("Cookie", session).build(), HttpResponse.BodyHandlers.ofInputStream())
+        assertEquals(stream.statusCode(), 200)
+        Using.resource(new java.io.BufferedReader(new java.io.InputStreamReader(stream.body(), UTF_8))) { reader =>
+          val frame = (1 to 6).map(_ => reader.readLine()).mkString("\n")
+          assert(frame.contains("event: lobby"))
+          assert(frame.contains("Pilot"))
+          assert(!frame.contains("Private Name"))
+          assert(!frame.contains("pilot@bsd48.org"))
+          assertEquals(post("/api/logout", Obj(), cookie = session).statusCode(), 200)
+          assertEquals(reader.readLine(), null)
+        }
+        denyGameAccess(401, session)
         assertEquals(post("/api/verify", challenge, cookie = browser).statusCode(), 400)
         val signInRequest = post("/api/signin", Obj("email" -> "pilot@bsd48.org"))
         assertEquals(signInRequest.statusCode(), 202)
@@ -156,6 +185,11 @@ final class VerificationMailSuite extends FunSuite:
         val signedIn = post("/api/verify", Obj("token" -> nextToken), cookie = nextBrowser)
         assertEquals(signedIn.statusCode(), 200)
         assertEquals(ujson.read(signedIn.body())("account")("intro").str, "completed")
+        val nextSession = signedIn.headers().firstValue("Set-Cookie").orElseThrow().takeWhile(_ != ';')
+        db.update("UPDATE accounts SET verified_at = 0 WHERE email = ?", "pilot@bsd48.org")
+        denyGameAccess(401, nextSession)
+        db.update("UPDATE accounts SET verified_at = ?, email = ? WHERE email = ?", now(), "pilot@bsd48.org.example", "pilot@bsd48.org")
+        denyGameAccess(401, nextSession)
       }
     } finally provider.stop(0)
   }

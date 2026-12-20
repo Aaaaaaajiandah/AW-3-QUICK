@@ -12,9 +12,6 @@ const screens: Record<GameScreen, HTMLElement> = {
   shop: document.getElementById('shop-screen')!,
 };
 const tabs = document.querySelectorAll<HTMLButtonElement>('.primary-nav [data-screen]');
-const aliases: Partial<Record<string, keyof typeof iconPaths>> = {
-  nuke: 'treasury', icbm: 'railgun', europePass: 'flag', commander: 'orders', revive: 'reset',
-};
 const verification = new URLSearchParams(location.hash.slice(1)).get('verify');
 const soundtrack = createSoundtrack();
 soundtrack.bind(document.querySelector<HTMLDetailsElement>('#sound-toggle')!);
@@ -37,7 +34,7 @@ function navigate(screen: GameScreen, focus = false) {
 function catalogSection(heading: string, products: typeof normalCatalog | typeof richCatalog) {
   return `<section class="shop-section"><h2>${heading}</h2><div class="shop-items">
     ${Object.entries(products).map(([id, item]) => {
-      const glyph = aliases[id] ?? (Object.hasOwn(iconPaths, id) ? id as keyof typeof iconPaths : 'flag');
+      const glyph = Object.hasOwn(iconPaths, id) ? id as keyof typeof iconPaths : 'flag';
       return `<article class="shop-item"><span class="item-icon">${icon(glyph)}</span><div><h3>${item.name}</h3>
         <p>${item.description}</p></div><div class="shop-buy"><strong>${money(item.price)}</strong>
         <button class="button secondary" type="button" data-shared-item="${id}" aria-label="Select ${item.name}">Select</button></div></article>`;

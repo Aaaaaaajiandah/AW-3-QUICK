@@ -1,5 +1,6 @@
 import { countryById, mapNames, type CountryId, type MapId } from '../game/board.ts';
 import type { AccountAccess, AccountSession, AdminAccess, AdminAction, LobbySnapshot, RoundAction, RoundPhase, SceneCue } from '../game/lobby.ts';
+import { projectedActiveTime } from '../game/lobby.ts';
 import { richCatalog } from '../game/rich-shop.ts';
 import { escapeHtml, timeLabel } from './dom.ts';
 import { money } from '../game/rules.ts';
@@ -69,6 +70,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
   let picker: ReturnType<typeof mountLobbyPicker> | null = null;
   let pickerKey = '';
   let receivedAt = 0;
+  let lastConnectedAt = 0;
   let adminKey = '';
   let introPlayer: ReturnType<typeof mountScene> | null = null;
   let resultPlayer: ReturnType<typeof mountScene> | null = null;
@@ -161,7 +163,10 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
 
   function lobbyView() {
     return `${title('Map', 'Choose a starting country and play a shared round.')}
-      <div class="round-toolbar" id="round-toolbar" hidden><div><strong id="round-phase"></strong><span id="round-clock"></span></div>
+      <div class="round-toolbar" id="round-toolbar" hidden><div class="round-toolbar-status">
+        <div><strong id="round-phase"></strong><span id="round-connection" role="status"></span></div>
+        <div><span id="round-players"></span><span id="round-seats"></span><span id="round-version"></span></div>
+        <div><span id="round-active"></span><span id="round-clock"></span></div></div>
         <div class="account-actions"><button class="button secondary" type="button" data-account="settings">Account settings</button>
         <button class="button secondary" type="button" data-account="logout">Sign out</button></div></div>
       <div id="round-admin"></div>
@@ -203,14 +208,20 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     const target = root.querySelector('#round-clock');
     const round = lobby?.round;
     if (!target || !round) return;
-    if (round.phase === 'lobby') target.textContent = `${lobby!.reservations.length} reserved · ${connectionStatus}`;
-    else if (round.phase === 'ended') target.textContent = `Day ${round.day} · Final standings`;
+    const status = root.querySelector<HTMLElement>('#round-connection')!;
+    if (status.textContent !== connectionStatus) status.textContent = connectionStatus;
+    status.dataset.live = String(connectionStatus === 'Live');
+    const active = projectedActiveTime(round, (connectionStatus === 'Live' ? performance.now() : lastConnectedAt) - receivedAt);
+    const elapsed = root.querySelector<HTMLElement>('#round-active')!;
+    elapsed.hidden = round.phase === 'lobby';
+    elapsed.textContent = `Active time ${timeLabel(Math.floor(active / 1000) * 1000)}`;
+    if (round.phase === 'lobby') target.textContent = 'Waiting to start';
+    else if (round.phase === 'ended') target.textContent = `Ended on day ${round.day} of ${round.durationDays}`;
     else {
-      const active = round.activeMs + (round.phase === 'running' && connectionStatus === 'Live' ? performance.now() - receivedAt : 0);
       const remaining = Math.max(0, round.day * round.dayMs - active);
       target.textContent = `Day ${round.day} of ${round.durationDays} · ${timeLabel(remaining)} to next payout${round.phase === 'paused' ? ' when resumed' : ''}`;
-      board?.updateClock(active);
     }
+    if (round.phase !== 'lobby') board?.updateClock(active);
   }
 
   function updateRound() {
@@ -225,6 +236,10 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
       : round.phase === 'ended' ? 'Review the final standings and board.'
         : round.match ? 'Inspect territory and stationed forces.' : 'Follow the shared round as an observer.';
     root.querySelector('#round-phase')!.textContent = `Round ${round.id} · ${phaseNames[round.phase]}`;
+    root.querySelector('#round-players')!.textContent = `${round.playerCount} ${round.playerCount === 1 ? 'player' : 'players'}${round.phase === 'lobby' ? ' reserved' : ''}`;
+    root.querySelector('#round-seats')!.textContent = round.phase === 'lobby'
+      ? `${round.availableSeats} ${round.availableSeats === 1 ? 'seat' : 'seats'} available` : 'Reservations closed';
+    root.querySelector('#round-version')!.textContent = `Game ${round.gameVersion}`;
     updateClock();
 
     const admin = root.querySelector<HTMLElement>('#round-admin')!;
@@ -233,13 +248,17 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
       if (key !== adminKey) {
         adminKey = key;
         const remaining = round.durationDays - round.completedDays;
+        const sameLobby = admin.dataset.lobby === `${round.id}:${round.map}` && round.phase === 'lobby';
+        const durationDraft = sameLobby ? admin.querySelector<HTMLInputElement>('[name="durationDays"]')?.value : undefined;
+        const mapDraft = sameLobby ? admin.querySelector<HTMLSelectElement>('[name="map"]')?.value : undefined;
+        admin.dataset.lobby = round.phase === 'lobby' ? `${round.id}:${round.map}` : '';
         const days = Math.min(remaining, admin.querySelector<HTMLInputElement>('[name="days"]')?.valueAsNumber || 1);
         const activityOpen = admin.querySelector('details')?.open ? ' open' : '';
         const button = (action: string, label: string) => `<button class="button secondary" type="button" data-round-admin="${action}">${label}</button>`;
         const controls = round.phase === 'lobby' ? `<form class="round-start" data-form="round-map">
-          <label>Map<select name="map">${Object.entries(mapNames).map(([id, label]) => `<option value="${id}" ${id === round.map ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
+          <label>Map<select name="map">${Object.entries(mapNames).map(([id, label]) => `<option value="${id}" ${id === (mapDraft ?? round.map) ? 'selected' : ''}>${label}</option>`).join('')}</select></label>
           <button class="button secondary" type="submit">Set map</button></form><form class="round-start" data-form="round-start">
-          <label>Active game days<input type="number" name="durationDays" min="1" max="365" value="${round.durationDays}" required></label>
+          <label>Active game days<input type="number" name="durationDays" min="1" max="365" value="${escapeHtml(durationDraft ?? String(round.durationDays))}" required></label>
           <button class="button primary" type="submit" ${lobby.reservations.length ? '' : 'disabled'}>Start round</button></form>
           ${lobby.reservations.length ? '' : '<p class="account-detail admin-start-hint">Reserve a country on the lobby map to enable Start round.</p>'}`
           : round.phase === 'ended' ? button('new', 'Open next lobby')
@@ -268,7 +287,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     if (sceneHistory.dataset.key !== sceneKey) {
       sceneHistory.dataset.key = sceneKey;
       sceneHistory.querySelector('.round-inventory-content')!.innerHTML = scenes.slice().reverse().map(cue =>
-        `<div class="log-row"><div><strong>${sceneNames[cue.kind]}</strong><span>${escapeHtml(countryById[cue.country].name)}</span></div>
+        `<div class="log-row"><div><strong>${sceneNames[cue.kind]}</strong><span>${escapeHtml((cue.protectedCountries ?? [cue.country]).map(id => countryById[id].name).join(', '))}</span></div>
          <button class="button secondary" type="button" data-scene-replay="${escapeHtml(cue.id)}">Replay</button></div>`).join('');
     }
     open.hidden = round.phase !== 'lobby';
@@ -343,29 +362,43 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
   }
 
   function closeResultScene() {
+    const hadFocus = resultScene.contains(document.activeElement);
     resultPlayer?.dispose();
     resultPlayer = null;
     resultScene.hidden = true;
     resultScene.replaceChildren();
+    if (hadFocus) (view === 'moves' ? moves : view === 'shop' ? shop : root).querySelector('h1')?.focus({ preventScroll: true });
+  }
+
+  function inspectScene(cue: SceneCue) {
+    navigate('map');
+    board?.inspectCountry(cue.protectedCountries?.[0] ?? cue.country);
   }
 
   function showResultScene() {
-    if (resultPlayer || lobby?.round.orbital.warnings.some(warning => warning.eligible)) return;
+    if (resultPlayer || !board || document.hidden || gallery.isOpen || lobby?.round.orbital.warnings.some(warning => warning.eligible)) return;
     const cue = pendingScenes.shift();
     if (!cue) return;
     const finish = () => { closeResultScene(); showResultScene(); };
     resultScene.hidden = false;
-    resultPlayer = mountScene(resultScene, cue, soundtrack, { compact: true, skip: finish, onEnd: finish });
+    resultPlayer = mountScene(resultScene, cue, soundtrack, {
+      compact: true, skip: finish, onEnd: finish, onMap: () => { inspectScene(cue); finish(); },
+    });
   }
 
+  gallery.onClose(showResultScene);
+  document.addEventListener('visibilitychange', showResultScene);
+
   function disconnect() {
+    if (connectionStatus === 'Live') lastConnectedAt = performance.now();
     connection?.close();
     connection = null;
     connectionStatus = 'Connecting';
   }
 
   function receive(next: LobbySnapshot) {
-    if (lobby && (lobby.round.id > next.round.id || (lobby.round.id === next.round.id && lobby.round.revision > next.round.revision))) return;
+    if (lobby && (lobby.round.id > next.round.id || (lobby.round.id === next.round.id &&
+      (lobby.round.revision > next.round.revision || (lobby.round.revision === next.round.revision && lobby.round.activeMs > next.round.activeMs))))) return;
     const effects = resolutionEffects(lobby?.round, next.round);
     if (lobby && (lobby.round.id !== next.round.id || lobby.round.phase !== next.round.phase)) alert('');
     if (lobby?.round.id === next.round.id) {
@@ -377,6 +410,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     }
     lobby = next;
     receivedAt = performance.now();
+    lastConnectedAt = receivedAt;
     updateRound();
     updateScreenAccess();
     if (lobby.round.orbital.warnings.some(warning => warning.eligible)) {
@@ -407,6 +441,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     });
     stream.onerror = () => {
       if (connection !== stream) return;
+      if (connectionStatus === 'Live') lastConnectedAt = performance.now();
       connectionStatus = 'Reconnecting';
       updateRound();
       void api<AccountResponse>('session').then(result => {
@@ -624,7 +659,7 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
     const replay = (event.target as Element).closest<HTMLButtonElement>('[data-scene-replay]');
     if (replay) {
       const cue = lobby?.round.scenes.find(scene => scene.id === replay.dataset.sceneReplay);
-      if (cue) gallery.open(cue);
+      if (cue) gallery.open(cue, () => inspectScene(cue));
       return;
     }
     const button = (event.target as Element).closest<HTMLButtonElement>('[data-account], [data-admin-action], [data-round-admin], [data-round-cancel]');
@@ -724,8 +759,8 @@ export function mountMultiplayer(root: HTMLElement, moves: HTMLElement, shop: HT
         render();
       }
       if (view === 'map') showIntro();
-      showResultScene();
       updateRound();
+      showResultScene();
       updateScreenAccess();
       connect();
     },

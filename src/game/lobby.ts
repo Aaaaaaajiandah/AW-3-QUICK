@@ -28,7 +28,9 @@ export type RoundPhase = 'lobby' | 'running' | 'paused' | 'ended';
 export type Movement = { from: CountryId; to: CountryId; unit: RoundArmy | Ship; yours: boolean };
 export type MovementCue = 'march' | 'tank' | 'aircraft' | 'ship';
 export type BattleSite = { at: CountryId; kind: 'ground' | 'naval' | 'strike'; day: number };
-export type SceneCue = { id: string; kind: 'strike' | 'intercept' | 'revive'; country: CountryId };
+export type SceneCue = {
+  id: string; kind: 'strike' | 'intercept' | 'revive'; country: CountryId; protectedCountries?: CountryId[];
+};
 export type RoundAction = 'map' | 'start' | 'pause' | 'resume' | 'end' | 'new' | 'skip-days';
 export type RoundStanding = { rank: number; displayName: string; countries: number; treasury: number };
 export type RoundAudit = { action: RoundAction | 'time-limit'; actor: string; at: number };
@@ -51,6 +53,9 @@ export type RoundView = {
   map: MapId;
   revision: number;
   phase: RoundPhase;
+  gameVersion: string;
+  playerCount: number;
+  availableSeats: number;
   day: number;
   dayMs: number;
   durationDays: number;
@@ -83,3 +88,8 @@ export type LobbySnapshot = {
   reservations: { country: CountryId; displayName: string }[];
   round: RoundView;
 };
+
+export function projectedActiveTime(round: Pick<RoundView, 'phase' | 'activeMs' | 'durationDays' | 'dayMs'>, elapsedSinceSnapshot: number) {
+  const elapsed = round.phase === 'running' ? Math.max(0, elapsedSinceSnapshot) : 0;
+  return Math.min(round.durationDays * round.dayMs, round.activeMs + elapsed);
+}

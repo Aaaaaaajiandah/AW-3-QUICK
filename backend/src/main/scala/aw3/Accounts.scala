@@ -19,10 +19,13 @@ object Accounts:
   private val Control = """[\p{Cc}\p{Cs}\x{202a}-\x{202e}\x{2066}-\x{2069}]""".r
   private val random = new SecureRandom()
 
-  def email(input: String): String = input.strip().split("@", -1) match
+  private def schoolAddress(input: String): Option[String] = input.strip().split("@", -1) match
     case Array(local, domain) if domain.equalsIgnoreCase(SchoolDomain) && local.length <= 64 && LocalPart.matches(local) =>
-      s"${local.toLowerCase(Locale.ROOT)}@$SchoolDomain"
-    case _ => throw RequestError(400, "Enter a valid school email ending in @bsd48.org.")
+      Some(s"${local.toLowerCase(Locale.ROOT)}@$SchoolDomain")
+    case _ => None
+
+  def email(input: String): String = schoolAddress(input).getOrElse(
+    throw RequestError(400, "Enter a valid school email ending in @bsd48.org."))
 
   def name(input: String, label: String): String =
     val value = Normalizer.normalize(input.strip(), Normalizer.Form.NFC)
@@ -76,10 +79,11 @@ final class Accounts(db: Database, now: () => Long, ownerEmail: Option[String], 
 
   def session(raw: Option[String]): Option[Account] = raw.flatMap { secret =>
     db.one("""SELECT a.id, a.email, a.display_name, a.intro, a.role, s.authenticated_at
-      FROM accounts a JOIN sessions s ON s.account_id = a.id WHERE s.hash = ? AND s.expires > ? AND (a.email <> ? OR ?)""",
+      FROM accounts a JOIN sessions s ON s.account_id = a.id WHERE s.hash = ? AND s.expires > ?
+      AND a.verified_at > 0 AND (a.email <> ? OR ?)""",
       hash(secret), now(), LocalAdmin.Address, localAdminAvailable) { row =>
       Account(row.getLong(1), row.getString(2), row.getString(3), row.getString(4), row.getString(5), row.getLong(6))
-    }
+    }.filter(account => if account.isLocalAdmin then localAdminAvailable else schoolAddress(account.email).isDefined)
   }
 
   def publicSession(account: Account): Obj =

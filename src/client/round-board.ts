@@ -31,7 +31,7 @@ type AimChoices = { form: HTMLFormElement; targets: Map<CountryId, string>; fiel
 
 export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTMLElement, map: MapId,
   onFire: (fields: Record<string, string>) => Promise<void>, openShop: (item: string) => void,
-  navigate: (screen: 'map' | 'moves') => void) {
+  navigate: (screen: 'map' | 'moves' | 'shop') => void) {
   let selection: CountryId | null = null;
   let richPlacement: CountryId | null = null;
   let round: RoundView | null = null;
@@ -47,7 +47,10 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   const countryOptions = mapCountries(map).map(({ id, name: label }) => `<option value="${id}">${escapeHtml(label)}</option>`).join('');
   root.innerHTML = `<div class="game-layout shared-layout">
     <section class="map-panel" aria-label="Shared round map">
-      <div class="map-aim-toolbar" hidden><p role="status"></p><button class="button secondary" type="button" data-cancel-aim>Cancel aim</button></div>
+      <div class="map-aim-toolbar" hidden><p role="status"></p>
+        <div class="map-aim-picker" hidden><label>Eligible target<select data-aim-country></select></label>
+          <button class="button primary" type="button" data-confirm-aim disabled>Select target</button></div>
+        <button class="button secondary" type="button" data-cancel-aim>Cancel aim</button></div>
       <section class="map-strike-timers" aria-label="Strike countdowns" hidden></section>
       <div class="map-stage"><svg class="game-map" viewBox="0 0 960 600" aria-label="Interactive shared country map"></svg>
         <div class="map-tools" aria-label="Shared map controls">
@@ -60,7 +63,8 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
         <span><i class="legend-rival" aria-hidden="true"></i>Other player</span>
         <span><i class="legend-selected" aria-hidden="true"></i>Selection</span>
         <span><i class="legend-unscouted" aria-hidden="true"></i>Unscouted</span>
-        <span><i class="legend-ruined" aria-hidden="true"></i>Ruined</span>${map === 'world' ? '<span><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>' : ''}</div>
+        <span><i class="legend-ruined" aria-hidden="true"></i>Ruined</span>
+        <span><i class="legend-danger" aria-hidden="true">!</i>Pending strike</span>${map === 'world' ? '<span><i class="legend-disputed" aria-hidden="true"></i>Disputed area</span>' : ''}</div>
     </section>
     <aside class="country-panel" aria-label="Shared country controls"><div class="territory-content">
       <div class="country-lookup">${map === 'world' ? '<label>Find a country<input type="search" placeholder="Name, code, or region" autocomplete="off"></label>' : ''}
@@ -141,7 +145,10 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   const incomeCalculation = ledger.querySelector<HTMLElement>('[data-income-calculation]')!;
   const aimToolbar = root.querySelector<HTMLElement>('.map-aim-toolbar')!;
   const aimStatus = aimToolbar.querySelector('p')!;
-  const cancelAimButton = aimToolbar.querySelector<HTMLButtonElement>('button')!;
+  const cancelAimButton = aimToolbar.querySelector<HTMLButtonElement>('[data-cancel-aim]')!;
+  const aimPicker = aimToolbar.querySelector<HTMLElement>('.map-aim-picker')!;
+  const aimCountry = aimPicker.querySelector<HTMLSelectElement>('select')!;
+  const confirmAim = aimPicker.querySelector<HTMLButtonElement>('button')!;
   const strikeTimers = root.querySelector<HTMLElement>('.map-strike-timers')!;
 
   function mapSelection() {
@@ -268,18 +275,25 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
 
   function updatePurchaseForm(form: HTMLFormElement) {
     if (!round?.match) return;
+    const { match, phase, airfields } = round;
     const item = form.querySelector<HTMLSelectElement>('[name="item"]')!.value as RoundItemId;
     const place = form.querySelector<HTMLSelectElement>('[name="country"]')!;
     place.disabled = item === 'nuke';
     place.closest('label')!.hidden = place.disabled;
     const country = place.value as CountryId;
-    const problem = round.phase !== 'running' ? 'Purchases require a running round.'
+    const problem = phase !== 'running' ? 'Purchases require a running round.'
       : item !== 'nuke' && !country ? 'Hold a country with Soldiers to deploy this item.'
-        : roundPurchaseProblem(round.match, map, country, item, round.airfields.includes(country));
+        : roundPurchaseProblem(match, map, country, item, airfields.includes(country));
     const product = normalCatalog[item];
     form.querySelector<HTMLElement>('[data-shop-preview]')!.textContent =
       `${product.description} Cost: $${product.price.toLocaleString('en-US')}.${problem ? ` ${problem}` : ''}`;
     form.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled = Boolean(problem);
+    const aim = form.querySelector<HTMLButtonElement>('[data-map-aim]')!;
+    aim.hidden = item === 'nuke';
+    aim.disabled = phase !== 'running' || !Array.from(place.options).some(option => {
+      const id = option.value;
+      return hasCountry(map, id) && !roundPurchaseProblem(match, map, id, item, airfields.includes(id));
+    });
   }
 
   function drawNormalShop(view: RoundView) {
@@ -293,7 +307,8 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
       <label>Deploy to<select name="country">${held.map(({ id, name: label }) =>
         `<option value="${id}" ${id === place ? 'selected' : ''}>${label}</option>`).join('') || '<option value="">No countries held</option>'}</select></label>
       <p class="account-detail" data-shop-preview aria-live="polite"></p>
-      <button class="button primary" type="submit" disabled>Buy standard item</button></form>`;
+      <div class="account-actions"><button class="button primary" type="submit" disabled>Buy standard item</button>
+      <button class="button secondary" type="button" data-map-aim="standard-place">Place on map</button></div></form>`;
     updatePurchaseForm(normalContent.querySelector('form')!);
   }
 
@@ -612,7 +627,7 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   }
 
   function aimButton(mode: AimMode) {
-    const scope = mode.action === 'place' ? richContent : mode.salvo ? moves.querySelector(`[data-salvo="${mode.salvo}"]`) :
+    const scope = mode.action === 'place' ? richContent : mode.action === 'standard-place' ? normalContent : mode.salvo ? moves.querySelector(`[data-salvo="${mode.salvo}"]`) :
       mode.cannon ? moves.querySelector(`[data-cannon="${mode.cannon}"]`) : moves;
     return scope?.querySelector<HTMLButtonElement>(`[data-map-aim="${mode.action}"]`) ?? null;
   }
@@ -621,6 +636,13 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
     const button = aimButton(mode);
     const form = button?.form;
     if (!form || button.disabled || button.hidden || !round || round.phase !== 'running') return null;
+    if (mode.action === 'standard-place') {
+      const item = (form.elements.namedItem('item') as HTMLSelectElement).value as RoundItemId;
+      const { match, airfields } = round;
+      if (!match || item === 'nuke') return null;
+      const targets = mapCountries(map).filter(({ id }) => !roundPurchaseProblem(match, map, id, item, airfields.includes(id)));
+      return { form, targets: new Map(targets.map(({ id }) => [id, id])) };
+    }
     if (mode.action === 'place') {
       const item = (form.elements.namedItem('item') as HTMLSelectElement).value as RichItemId;
       const mount = (form.elements.namedItem('mount') as HTMLSelectElement).value;
@@ -632,8 +654,8 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
       const warning = round.orbital.warnings.find(w => String(w.id) === mode.salvo);
       return warning?.eligible && activeTime <= warning.dueAt ? { form, targets: new Map([[warning.base, warning.base]]) } : null;
     }
-    const fieldName = mode.action === 'nuke' || mode.action === 'ground' ? 'to' : 'target';
-    const field = form.querySelector<HTMLSelectElement>(`[name="${fieldName}"]`);
+    const fieldName = ['nuke', 'ground', 'fleet'].includes(mode.action) ? 'to' : 'target';
+    const field = form.querySelector<HTMLSelectElement>(`select[name="${fieldName}"]`);
     if (!field || field.disabled) return null;
     const targets = new Map<CountryId, string>();
     const preferred = field.value.split('/')[1];
@@ -649,15 +671,16 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
 
   function cancelAim(restoreFocus = false) {
     const trigger = aiming && aimButton(aiming);
-    const fromShop = aiming?.action === 'place';
+    const fromShop = aiming?.action === 'place' || aiming?.action === 'standard-place';
     aiming = null;
     aimToolbar.hidden = true;
+    aimPicker.hidden = true;
+    aimCountry.replaceChildren();
     atlas?.setAimTargets(null);
     if (round && selection) mapSelection();
     if (restoreFocus) {
-      if (fromShop) openShop(richContent.querySelector<HTMLSelectElement>('[name="item"]')!.value);
-      else if (trigger) {
-        navigate('moves');
+      if (trigger) {
+        navigate(fromShop ? 'shop' : 'moves');
         trigger.focus();
       }
     }
@@ -671,10 +694,21 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
       return;
     }
     atlas?.setAimTargets(new Set(choices.targets.keys()));
+    const current = aimCountry.value;
+    const targets = [...choices.targets.keys()];
+    const key = targets.join(',');
+    if (aimCountry.dataset.targets !== key || !aimCountry.options.length) {
+      aimCountry.dataset.targets = key;
+      aimCountry.innerHTML = '<option value="">Choose a country</option>' + targets.map(id =>
+        `<option value="${id}">${escapeHtml(name(id))}</option>`).join('');
+      aimCountry.value = targets.includes(current as CountryId) ? current : '';
+    }
+    aimPicker.hidden = targets.length === 0;
+    confirmAim.disabled = !aimCountry.value;
     let instruction = 'No eligible countries for this action.';
     if (choices.targets.size) {
-      if (aiming.action === 'place') instruction = 'Choose a highlighted place on the map.';
-      else if (aiming.action === 'ground') instruction = 'Choose a highlighted destination to review the order in Moves.';
+      if (aiming.action === 'place' || aiming.action === 'standard-place') instruction = 'Choose a highlighted place or select a country to review the purchase.';
+      else if (aiming.action === 'ground' || aiming.action === 'fleet') instruction = 'Choose a highlighted destination to review the order in Moves.';
       else if (aiming.action === 'orbital-intercept') instruction = `Click the highlighted cannon’s country to intercept for ${money(richCatalog.interceptor.price)}.`;
       else if (aiming.action === 'orbital-salvo') instruction = aiming.first ?
         `${name(aiming.first)} locked. Click a second country to launch both shots.` : 'Click the first of two countries. The second click launches the salvo.';
@@ -712,7 +746,7 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
         aimStatus.textContent = `${name(id)} is outside the eligible area.`;
         return;
       }
-      if (mode.action === 'place') {
+      if (mode.action === 'place' || mode.action === 'standard-place') {
         cancelAim();
         choose(id);
         openShop((choices.form.elements.namedItem('item') as HTMLSelectElement).value);
@@ -720,10 +754,10 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
         if (buy && !buy.disabled) buy.focus();
         return;
       }
-      if (mode.action === 'ground') {
+      if (mode.action === 'ground' || mode.action === 'fleet') {
         cancelAim();
         choices.field!.value = value;
-        updateOrderForm(choices.form, false);
+        if (mode.action === 'ground') updateOrderForm(choices.form, false);
         navigate('moves');
         choices.form.querySelector<HTMLButtonElement>('button[type="submit"]')?.focus();
         return;
@@ -776,6 +810,17 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   normalContent.addEventListener('change', event => {
     const field = event.target;
     if (field instanceof HTMLSelectElement && field.form) updatePurchaseForm(field.form);
+  });
+  normalContent.addEventListener('click', event => {
+    const button = (event.target as Element).closest<HTMLButtonElement>('[data-map-aim]');
+    if (button && !firing) beginAim({ action: 'standard-place' });
+  });
+  aimCountry.addEventListener('change', () => {
+    confirmAim.disabled = !aimCountry.value;
+    if (aimCountry.value) atlas?.focusCountry(aimCountry.value as CountryId);
+  });
+  confirmAim.addEventListener('click', () => {
+    if (aimCountry.value) chooseFromMap(aimCountry.value as CountryId);
   });
   richContent.addEventListener('change', event => {
     const field = event.target;
@@ -838,7 +883,7 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
     else refreshAim();
     if (aiming) {
       aimToolbar.scrollIntoView({ block: 'nearest' });
-      svg.focus({ preventScroll: true });
+      (aimPicker.hidden ? svg : aimCountry).focus({ preventScroll: true });
     }
   }
   root.addEventListener('keydown', event => {
@@ -908,6 +953,10 @@ export function mountRoundBoard(root: HTMLElement, moves: HTMLElement, shop: HTM
   return {
     leaveMap() {
       if (aiming) cancelAim();
+    },
+    inspectCountry(country: CountryId) {
+      choose(country);
+      select.focus();
     },
     selectShopItem(item: string, useMapSelection = false) {
       if (!round?.match) return false;

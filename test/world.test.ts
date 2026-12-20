@@ -2,10 +2,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { assetPins, visibleAssets } from '../src/client/map-assets.ts';
+import { iconPaths } from '../src/client/icons.ts';
 import { globePolygon, globeProjection, globeRings, globeVector } from '../src/client/globe-projection.ts';
 import { WorldGlobe, globeView } from '../src/client/world-globe.ts';
 import { findCountries, hasCountry, mapCountries, neighbors, type CountryId } from '../src/game/board.ts';
 import { railgunTargets } from '../src/game/railgun.ts';
+import { normalCatalog } from '../src/game/normal-shop.ts';
+import { richCatalog } from '../src/game/rich-shop.ts';
+import { seaNeighbors } from '../src/game/sea.ts';
 import { advanceDay, dailyIncome, queueMove, startMatch } from '../src/game/rules.ts';
 
 test('World matches the approved roster and provides a connected playable route for every entry', () => {
@@ -29,6 +33,8 @@ test('World matches the approved roster and provides a connected playable route 
     for (const route of routes) assert.ok(neighbors(route.id, 'world').some(reverse => reverse.id === id && reverse.kind === route.kind));
     assert.equal(match.treasury, 5_000_000_000);
     assert.equal(match.territories[id].soldiers, 1);
+    assert.ok(findCountries('world', id).some(entry => entry.id === id), `${id} picker search`);
+    assert.deepEqual(visibleAssets(id, match).map(asset => asset.glyph), ['soldiers']);
     assert.equal(dailyIncome(match), 500_000_000);
     const destination = routes[0].id;
     const resolved = advanceDay(queueMove(match, id, destination, 'soldiers'));
@@ -36,6 +42,25 @@ test('World matches the approved roster and provides a connected playable route 
     assert.equal(resolved.territories[id].owned, false);
     assert.equal(resolved.treasury, 5_500_000_000);
   }
+});
+
+test('all shop entries use original distinct item glyphs and sea lanes are paired on each map', () => {
+  const ids = [...Object.keys(normalCatalog), ...Object.keys(richCatalog)] as (keyof typeof iconPaths)[];
+  const glyphs = ids.map(id => iconPaths[id]);
+  assert.equal(glyphs.length, 20);
+  assert.ok(glyphs.every(Boolean));
+  assert.equal(new Set(glyphs).size, 20);
+  for (const map of ['world', 'asia-pacific'] as const) {
+    for (const { id } of mapCountries(map)) {
+      for (const destination of seaNeighbors(map, id)) {
+        assert.ok(hasCountry(map, destination));
+        assert.ok(seaNeighbors(map, destination).includes(id));
+      }
+    }
+    assert.deepEqual(seaNeighbors(map, 'NPL'), []);
+  }
+  assert.deepEqual(seaNeighbors('world', 'VAT'), []);
+  assert.ok(seaNeighbors('world', 'NIU').length);
 });
 
 test('both World geometry levels cover the roster and small entries remain searchable', () => {
